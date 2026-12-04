@@ -4,6 +4,11 @@ function colabRuntimeConfig(ctx) {
   return {
     gpu_accelerator: String(cfg.gpu_accelerator || 'G4').trim() || 'G4',
     gpu_fallback_accelerators: String(cfg.gpu_fallback_accelerators || '').trim(),
+    adopt_existing_runtime: String(cfg.adopt_existing_runtime || 'true') !== 'false',
+    weight_cache_mode: String(cfg.weight_cache_mode || 'auto').trim() || 'auto',
+    drive_cache_dir:
+      String(cfg.drive_cache_dir || '/content/drive/MyDrive/MediaGen/hf_cache').trim() ||
+      '/content/drive/MyDrive/MediaGen/hf_cache',
     precision: String(cfg.precision || 'bf16').trim() || 'bf16',
     text_encoder_repo:
       String(cfg.text_encoder_repo || '').trim() ||
@@ -37,49 +42,60 @@ function colabTargetAccelerators(cfg) {
   return targets
 }
 
-function colabBootWorker(runtime) {
-  jupyterPutFile(runtime, 'mediagen_h3_worker.py', COLAB_H3_WORKER_PY, 'text')
-  const launcher = [
-    'import os, subprocess, sys',
-    'base = "/content" if os.path.isdir("/content") else os.getcwd()',
-    'pid_file = os.path.join(base, "mediagen_worker.pid")',
-    'worker = os.path.join(base, "mediagen_h3_worker.py")',
-    'log_path = os.path.join(base, "mediagen_worker.log")',
-    'alive = False',
-    'if os.path.isfile(pid_file):',
-    '    try:',
-    '        os.kill(int(open(pid_file).read().strip()), 0)',
-    '        alive = True',
-    '    except Exception:',
-    '        alive = False',
-    'if not alive:',
-    '    log = open(log_path, "a", encoding="utf-8")',
-    '    subprocess.Popen([sys.executable, "-u", worker], start_new_session=True, stdout=log, stderr=subprocess.STDOUT)',
-    'print("WORKER_READY" if alive else "WORKER_SPAWNED")',
-  ].join('\n')
-  const exec = jupyterExecCode(runtime, launcher, 90000)
-  if (!exec.ok) {
-    throw new Error('temporary_unavailable: 启动 Colab 推理守护进程失败：' + exec.error)
-  }
-  return exec.stdout.trim()
-}
-
-function colabFindLiveAssignment(session, savedRuntime, allowedTargets) {
-  const allowed = Array.isArray(allowedTargets) && allowedTargets.length ? allowedTargets : null
-  const matchesTarget = (item) => {
-    if (!item?.endpoint) return false
-    if (!allowed) return true
-    const acc = String(item.accelerator || '')
+function colabFindLiveAssignment(session, savedRuntime, allowedTargets, adoptAny = true) {
+  const all = colabListAssignments(session).filter((item) => item?.endpoint)
+  const allowed = (Array.isArray(allowedTargets) ? allowedTargets : [])
+    .map((item) =>
+      String(item || '')
+        .trim()
+        .toUpperCase()
+    )
+    .filter(Boolean)
+  const normAcc = (item) =>
+    String(item?.accelerator || '')
       .trim()
       .toUpperCase()
-    return !acc || allowed.includes(acc)
-  }
-  const list = colabListAssignments(session).filter(matchesTarget)
+  const list =
+    !adoptAny && allowed.length
+      ? all.filter((item) => {
+          const acc = normAcc(item)
+          return !acc || allowed.includes(acc)
+        })
+      : all
   if (savedRuntime?.endpoint) {
-    const matched = list.find((item) => item?.endpoint === savedRuntime.endpoint)
+    const matched = list.find((item) => item.endpoint === savedRuntime.endpoint)
     if (matched) return matched
   }
-  return list.find((item) => item?.endpoint) || null
+  for (const acc of allowed) {
+    const matched = list.find((item) => normAcc(item) === acc)
+    if (matched) return matched
+  }
+  for (const paid of COLAB_PAID_ACCELERATORS) {
+    const matched = list.find((item) => normAcc(item) === paid)
+    if (matched) return matched
+  }
+  return list[0] || null
+}
+
+function colabKeepAliveTick(ctx, session, runtime, force = false) {
+  let updated = jupyterRefreshIfNeeded(ctx, session, runtime)
+  const now = Date.now()
+  if (force || !updated.last_keepalive_at || now - Number(updated.last_keepalive_at) >= 60000) {
+    try {
+      colabSendKeepAlive(session, updated.endpoint)
+      updated.last_keepalive_at = Date.now()
+    } catch (_) {}
+  }
+  if (
+    force ||
+    !updated.last_kernel_ping_at ||
+    now - Number(updated.last_kernel_ping_at) >= 300000
+  ) {
+    if (jupyterPingKernelActivity(updated)) {
+      updated.last_kernel_ping_at = Date.now()
+    }
+  }
+  return updated
 }
 
 function colabRuntimeFromAssignment(assignment, fallbackAccelerator) {
@@ -107,10 +123,10 @@ function colabReadWorkerState(runtime) {
   }
 }
 
-function colabReadWorkerDetail(runtime) {
+function colabReadWorkerDetail(runtime, fallbackDetail) {
   const state = colabReadWorkerState(runtime)
-  if (!state) return 'Colab GPU 实例运行中'
-  return String(state.detail || state.phase || 'Colab GPU 实例运行中')
+  if (!state) return fallbackDetail || 'Colab GPU 实例运行中'
+  return String(state.detail || state.phase || fallbackDetail || 'Colab GPU 实例运行中')
 }
 
 function colabWorkerAlive(runtime) {
@@ -134,9 +150,11 @@ function colabStartRuntimeUnchecked(ctx) {
   const cfg = colabRuntimeConfig(ctx)
   const targets = colabTargetAccelerators(cfg)
   const saved = jupyterReadRuntime(ctx)
-  let assignment = colabFindLiveAssignment(session, saved, targets)
+  let assignment = colabFindLiveAssignment(session, saved, targets, cfg.adopt_existing_runtime)
   let runtime
+  let adopted = false
   if (assignment) {
+    adopted = saved?.endpoint !== assignment.endpoint
     runtime =
       saved?.endpoint === assignment.endpoint && saved?.proxy_url
         ? {
@@ -179,17 +197,20 @@ function colabStartRuntimeUnchecked(ctx) {
     }
     runtime = colabRuntimeFromAssignment(assignment, targets[0])
   }
+  runtime.adopted = adopted
   jupyterSaveRuntime(ctx, runtime)
-  colabBootWorker(runtime)
+  colabInjectWorkerAndConfig(session, runtime, cfg)
+  runtime = colabKeepAliveTick(ctx, session, runtime, true)
   const detail = colabReadWorkerDetail(runtime)
-  runtime.detail = detail
+  runtime.detail = adopted ? '已接管已有实例 · ' + detail : detail
   jupyterSaveRuntime(ctx, runtime)
   return {
     running: true,
     state: 'running',
     accelerator: runtime.accelerator,
     endpoint: runtime.endpoint,
-    detail,
+    adopted,
+    detail: runtime.detail,
     updated_at: runtime.updated_at,
   }
 }
@@ -231,7 +252,7 @@ function colabStatusRuntime(ctx) {
   const targets = colabTargetAccelerators(cfg)
   const targetLabel = targets.join(' / ')
   const saved = jupyterReadRuntime(ctx)
-  const assignment = colabFindLiveAssignment(session, saved, targets)
+  const assignment = colabFindLiveAssignment(session, saved, targets, cfg.adopt_existing_runtime)
   if (!assignment) {
     const stopped = {
       running: false,
@@ -246,23 +267,25 @@ function colabStatusRuntime(ctx) {
   }
   let runtime =
     saved?.endpoint === assignment.endpoint && saved?.proxy_url
-      ? { ...saved, running: true, state: 'running' }
+      ? {
+          ...saved,
+          running: true,
+          state: 'running',
+          accelerator: assignment.accelerator || saved.accelerator || cfg.gpu_accelerator,
+        }
       : colabRuntimeFromAssignment(assignment, cfg.gpu_accelerator)
   if (!runtime.proxy_url || !runtime.proxy_token) {
     const refreshed = colabRefreshProxyToken(session, runtime.endpoint)
     runtime.proxy_url = String(refreshed.url || runtime.proxy_url).replace(/\/+$/, '')
     runtime.proxy_token = refreshed.token
     runtime.token_expires_at = Date.now() + Number(refreshed.tokenExpiresInSeconds || 3600) * 1000
-  } else {
-    runtime = jupyterRefreshIfNeeded(ctx, session, runtime)
   }
-  if (!runtime.last_keepalive_at || Date.now() - Number(runtime.last_keepalive_at) >= 60000) {
-    try {
-      colabSendKeepAlive(session, runtime.endpoint)
-      runtime.last_keepalive_at = Date.now()
-    } catch (_) {}
-  }
-  runtime.detail = colabReadWorkerDetail(runtime)
+  runtime = colabKeepAliveTick(ctx, session, runtime, false)
+  const fallbackDetail =
+    '已发现运行中 Colab 实例（' +
+    runtime.accelerator +
+    '），点击开启或发起请求将自动注入配置与 Worker'
+  runtime.detail = colabReadWorkerDetail(runtime, fallbackDetail)
   runtime.updated_at = new Date().toISOString()
   jupyterSaveRuntime(ctx, runtime)
   return {
@@ -289,9 +312,12 @@ function colabRequireActiveRuntime(ctx) {
       }
       colabStartRuntimeUnchecked(ctx)
     } else {
-      const runtime = jupyterReadRuntime(ctx)
-      if (!colabWorkerAlive(runtime)) {
-        colabBootWorker(runtime)
+      const session = apiSessionRead(ctx)
+      let runtime = jupyterRefreshIfNeeded(ctx, session, jupyterReadRuntime(ctx))
+      const expectedSig = colabConfigFingerprint(cfg)
+      if (!colabWorkerAlive(runtime) || runtime.injected_config_sig !== expectedSig) {
+        colabInjectWorkerAndConfig(session, runtime, cfg)
+        jupyterSaveRuntime(ctx, runtime)
       }
     }
     const session = apiSessionRead(ctx)
@@ -335,18 +361,35 @@ function colabUploadJobReferences(runtime, jobId, refLocals) {
 function colabPollJob(ctx, session, runtime, jobId, timeoutMs = 3300000) {
   const deadline = Date.now() + timeoutMs
   let currentRuntime = runtime
+  let lastLivenessCheckAt = Date.now()
+  let consecutiveReadErrors = 0
   while (Date.now() < deadline) {
-    currentRuntime = jupyterRefreshIfNeeded(ctx, session, currentRuntime)
-    const statusFile = jupyterGetFile(
-      currentRuntime,
-      'mediagen_jobs/' + jobId + '/status.json',
-      'text'
-    )
+    currentRuntime = colabKeepAliveTick(ctx, session, currentRuntime, false)
+    let statusFile = null
+    try {
+      statusFile = jupyterGetFile(currentRuntime, 'mediagen_jobs/' + jobId + '/status.json', 'text')
+      consecutiveReadErrors = 0
+    } catch (err) {
+      consecutiveReadErrors++
+      if (consecutiveReadErrors >= 3) {
+        if (!colabFindLiveAssignment(session, currentRuntime, null, true)) {
+          throw new Error('runtime_stopped: Google Colab 实例已断开或被回收，请重新开启实例后重试')
+        }
+        throw err
+      }
+      host.call('time.sleep', { milliseconds: 3000 })
+      continue
+    }
     if (statusFile?.content) {
       const status = JSON.parse(statusFile.content)
       if (status.status === 'completed') return { status, runtime: currentRuntime }
       if (status.status === 'failed') {
         throw new Error('upstream_generation_failed: ' + (status.error || 'Colab 生成失败'))
+      }
+    } else if (Date.now() - lastLivenessCheckAt >= 30000) {
+      lastLivenessCheckAt = Date.now()
+      if (!colabFindLiveAssignment(session, currentRuntime, null, true)) {
+        throw new Error('runtime_stopped: Google Colab 实例已断开或被回收，请重新开启实例后重试')
       }
     }
     host.call('time.sleep', { milliseconds: 3000 })

@@ -158,18 +158,25 @@ function colabAssignRuntime(session, accelerator) {
     })
   } catch (err) {
     const msg = String(err?.message || err || '')
-    if (msg.includes('HTTP 503')) {
-      const existing = colabListAssignments(session).find(
-        (item) =>
-          item?.endpoint &&
-          String(item?.accelerator || '')
-            .trim()
-            .toUpperCase() === acc
-      )
+    if (msg.includes('HTTP 503') || msg.includes('HTTP 412')) {
+      const list = colabListAssignments(session)
+      const existing =
+        list.find(
+          (item) =>
+            item?.endpoint &&
+            String(item?.accelerator || '')
+              .trim()
+              .toUpperCase() === acc
+        ) || (msg.includes('HTTP 412') ? list.find((item) => item?.endpoint) : null)
       if (existing) {
         if (existing.runtimeProxyInfo?.url) return existing
         const refreshed = colabRefreshProxyToken(session, existing.endpoint)
         return { ...existing, runtimeProxyInfo: refreshed }
+      }
+      if (msg.includes('HTTP 412')) {
+        throw new Error(
+          'temporary_unavailable: Colab 当前账号已达到同时运行实例上限（HTTP 412），请接管或释放现有实例'
+        )
       }
       throw new Error(
         'temporary_unavailable: Colab 当前暂无可用 ' +
@@ -248,4 +255,43 @@ function colabSendKeepAlive(session, endpoint) {
     headers: { 'x-colab-tunnel': 'Google' },
     label: '发送 Colab 保活心跳',
   })
+}
+
+function colabPropagateDriveCredentials(session, endpoint) {
+  if (!endpoint) return { ok: false, error: 'missing_endpoint' }
+  try {
+    const url =
+      COLAB_ORIGIN +
+      '/tun/m/credentials-propagation/' +
+      encodeURIComponent(endpoint) +
+      '?authtype=dfs_ephemeral&version=2&dryrun=false&propagate=true&record=false&authuser=' +
+      colabAuthUser(session)
+    const getRes = colabRequest(session, url, {
+      method: 'GET',
+      timeout_ms: 30000,
+      label: '申请 Colab Drive 凭证传播令牌',
+    })
+    const initial = colabStripXssi(getRes.body_text)
+    const xsrf = String(initial?.token || '')
+    if (!xsrf) {
+      return { ok: false, error: 'missing_xsrf_token' }
+    }
+    const postRes = colabRequest(session, url, {
+      method: 'POST',
+      timeout_ms: 30000,
+      body_format: 'text',
+      body: '',
+      headers: { 'x-goog-colab-token': xsrf },
+      label: '传播 Colab Drive 访问凭证',
+    })
+    const result = colabStripXssi(postRes.body_text) || {}
+    return {
+      ok: Boolean(result?.success),
+      redirect_url: String(
+        result?.unauthorized_redirect_uri || result?.unauthorizedRedirectUri || ''
+      ),
+    }
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err || '') }
+  }
 }

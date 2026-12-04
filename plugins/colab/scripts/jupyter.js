@@ -151,8 +151,19 @@ function jupyterDeletePath(runtime, relPath) {
 
 function jupyterEnsureKernel(runtime) {
   const listRes = jupyterRequest(runtime, '/api/kernels')
-  if (listRes.ok && Array.isArray(listRes.body) && listRes.body.length > 0) {
-    return listRes.body[0].id
+  const kernels = listRes.ok && Array.isArray(listRes.body) ? listRes.body : []
+  if (runtime.worker_kernel_id) {
+    const existing = kernels.find(
+      (k) => k?.id === runtime.worker_kernel_id && String(k?.execution_state || '') !== 'dead'
+    )
+    if (existing) return existing.id
+  }
+  const idleUnattached = kernels.find(
+    (k) => k?.id && String(k?.execution_state || '') === 'idle' && Number(k?.connections || 0) === 0
+  )
+  if (idleUnattached) {
+    runtime.worker_kernel_id = idleUnattached.id
+    return idleUnattached.id
   }
   const createRes = jupyterRequest(runtime, '/api/kernels', {
     method: 'POST',
@@ -162,6 +173,7 @@ function jupyterEnsureKernel(runtime) {
   if (!createRes.ok || !createRes.body?.id) {
     throw new Error('temporary_unavailable: 启动 Colab Python 内核失败 HTTP ' + createRes.status)
   }
+  runtime.worker_kernel_id = createRes.body.id
   return createRes.body.id
 }
 
@@ -260,17 +272,155 @@ function jupyterExecCodeOnce(runtime, kernelId, code, timeoutMs) {
 }
 
 function jupyterExecCode(runtime, code, timeoutMs = 90000) {
-  const kernelId = jupyterEnsureKernel(runtime)
-  jupyterWaitKernelReady(runtime, kernelId)
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
+      const kernelId = jupyterEnsureKernel(runtime)
+      jupyterWaitKernelReady(runtime, kernelId)
       return jupyterExecCodeOnce(runtime, kernelId, code, timeoutMs)
     } catch (err) {
       if (attempt < 2) {
+        runtime.worker_kernel_id = ''
         host.call('time.sleep', { milliseconds: 1500 })
         continue
       }
       throw err
     }
   }
+}
+
+function jupyterPingKernelActivity(runtime) {
+  try {
+    const res = jupyterExecCode(runtime, 'pass', 20000)
+    return Boolean(res?.ok)
+  } catch (_) {
+    return false
+  }
+}
+
+function colabBuildInjectedConfig(cfg) {
+  return {
+    precision: cfg.precision,
+    text_encoder_repo: cfg.text_encoder_repo,
+    image_model_repo: cfg.image_model_repo,
+    video_model_repo: cfg.video_model_repo,
+    image_lora_repo: cfg.image_lora_repo,
+    hf_token: cfg.hf_token,
+    weight_cache_mode: cfg.weight_cache_mode,
+    drive_cache_dir: cfg.drive_cache_dir,
+    worker_version: COLAB_WORKER_VERSION,
+    updated_at: new Date().toISOString(),
+  }
+}
+
+function colabConfigFingerprint(cfg) {
+  const raw = JSON.stringify([
+    cfg.precision,
+    cfg.text_encoder_repo,
+    cfg.image_model_repo,
+    cfg.video_model_repo,
+    cfg.image_lora_repo,
+    cfg.hf_token,
+    cfg.weight_cache_mode,
+    cfg.drive_cache_dir,
+    COLAB_WORKER_VERSION,
+  ])
+  const encoded = host.call('crypto.base64_encode_utf8', { text: raw }).value
+  return host.call('crypto.digest_bytes', { algorithm: 'sha1', data_base64: encoded }).value
+}
+
+function colabDriveMounted(runtime) {
+  try {
+    const prefix = jupyterContentPrefix(runtime)
+    const check = jupyterRequest(
+      runtime,
+      '/api/contents/' + jupyterEncodePath(prefix + 'drive/MyDrive') + '?content=0'
+    )
+    return check.status === 200
+  } catch (_) {
+    return false
+  }
+}
+
+function colabInjectWorkerAndConfig(session, runtime, cfg) {
+  jupyterPutFile(
+    runtime,
+    'mediagen_config.json',
+    JSON.stringify(colabBuildInjectedConfig(cfg), null, 2),
+    'text'
+  )
+  runtime.injected_config_sig = colabConfigFingerprint(cfg)
+
+  let shouldMountDrive = false
+  if (cfg.weight_cache_mode === 'drive' && !colabDriveMounted(runtime)) {
+    const prop = colabPropagateDriveCredentials(session, runtime.endpoint)
+    shouldMountDrive = Boolean(prop?.ok)
+  }
+
+  const state = colabReadWorkerState(runtime)
+  const alive = colabWorkerAlive(runtime)
+  const sameVersion = Boolean(state && state.worker_version === COLAB_WORKER_VERSION)
+  const busy = Boolean(state && state.active_job)
+  if (alive && sameVersion && !shouldMountDrive) {
+    return 'WORKER_CONFIG_SYNCED'
+  }
+
+  jupyterPutFile(runtime, 'mediagen_h3_worker.py', COLAB_H3_WORKER_PY, 'text')
+  if (alive && !sameVersion && busy && !shouldMountDrive) {
+    return 'WORKER_UPDATE_DEFERRED'
+  }
+
+  const restartIfOld = alive && !sameVersion && !busy
+  const launcher = [
+    'import os, signal, subprocess, sys, time',
+    'base = "/content" if os.path.isdir("/content") else os.getcwd()',
+    'pid_file = os.path.join(base, "mediagen_worker.pid")',
+    'worker = os.path.join(base, "mediagen_h3_worker.py")',
+    'log_path = os.path.join(base, "mediagen_worker.log")',
+    ...(shouldMountDrive
+      ? [
+          'if not os.path.isdir("/content/drive/MyDrive"):',
+          '    try:',
+          '        from google.colab import drive',
+          '        drive.mount("/content/drive", force_remount=False)',
+          '    except Exception as _drive_err:',
+          '        print("DRIVE_MOUNT_WARN:", _drive_err)',
+        ]
+      : []),
+    'alive = False',
+    'old_pid = None',
+    'if os.path.isfile(pid_file):',
+    '    try:',
+    '        old_pid = int(open(pid_file).read().strip())',
+    '        os.kill(old_pid, 0)',
+    '        alive = True',
+    '    except Exception:',
+    '        alive = False',
+    ...(restartIfOld
+      ? [
+          'restarted = False',
+          'if alive and old_pid:',
+          '    try:',
+          '        os.kill(old_pid, signal.SIGTERM)',
+          '        restarted = True',
+          '        for _ in range(15):',
+          '            time.sleep(0.2)',
+          '            try:',
+          '                os.kill(old_pid, 0)',
+          '            except Exception:',
+          '                alive = False',
+          '                break',
+          '    except Exception:',
+          '        alive = False',
+        ]
+      : ['restarted = False']),
+    'if not alive:',
+    '    log = open(log_path, "a", encoding="utf-8")',
+    '    subprocess.Popen([sys.executable, "-u", worker], start_new_session=True, stdout=log, stderr=subprocess.STDOUT)',
+    'print("WORKER_RESTARTED" if restarted else ("WORKER_READY" if alive else "WORKER_SPAWNED"))',
+  ].join('\n')
+  const exec = jupyterExecCode(runtime, launcher, 90000)
+  if (!exec.ok) {
+    throw new Error('temporary_unavailable: 启动 Colab 推理守护进程失败：' + exec.error)
+  }
+  return exec.stdout.trim()
 }

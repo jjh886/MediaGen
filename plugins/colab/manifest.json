@@ -17,7 +17,7 @@
   "generation_settings": {
     "title": "Google Colab（MiniMax H3 / H3-Image）",
     "description": "控制 Google Colab GPU 实例规格、去拒绝版 Qwen3-VL-32B 编码器仓库及每日定时开关机时段。",
-    "notice": "不经过任何第三方中转，由 MediaGen 直连你的 Google Colab 会话；参考图与产物均不经过 Google Drive。",
+    "notice": "不经过任何第三方中转，由 MediaGen 直连你的 Google Colab 会话；支持直接接管已有运行实例，并可选在 Google Drive 挂载后持久化缓存权重。",
     "fields": [
       {
         "key": "gpu_accelerator",
@@ -69,6 +69,37 @@
           { "value": "120", "label": "每 2 分钟" },
           { "value": "300", "label": "每 5 分钟" }
         ]
+      },
+      {
+        "key": "adopt_existing_runtime",
+        "type": "select",
+        "label": "接管已有运行实例",
+        "hint": "开启后若当前账号下已有任意正在运行的 Colab 实例（含网页端手动启动的 Notebook），直接接管并注入 Worker 与配置，不再重新排队抢卡。",
+        "default": "true",
+        "options": [
+          { "value": "true", "label": "优先直接接管任意已运行实例（推荐）" },
+          { "value": "false", "label": "仅复用匹配上方付费 GPU 卡型的实例" }
+        ]
+      },
+      {
+        "key": "weight_cache_mode",
+        "type": "select",
+        "label": "模型权重缓存位置",
+        "hint": "自动模式检测到已挂载 Google Drive 且空间充足（>=80GB）或已有缓存时优先复用云盘权重，避免每次重启从 Hugging Face 重下；三模型全套约 190GB，需 Google One 云盘空间。",
+        "default": "auto",
+        "options": [
+          { "value": "auto", "label": "自动优先 Google Drive（未挂载时回退本地盘，推荐）" },
+          { "value": "drive", "label": "强制尝试挂载 Google Drive 缓存（失败自动回退本地）" },
+          { "value": "local", "label": "仅使用实例本地磁盘" }
+        ]
+      },
+      {
+        "key": "drive_cache_dir",
+        "type": "text",
+        "label": "云盘权重缓存目录",
+        "hint": "配合 Google Drive 持久化缓存 Hugging Face 权重，本地磁盘清理时绝不会删除云盘内权重。",
+        "placeholder": "/content/drive/MyDrive/MediaGen/hf_cache",
+        "default": "/content/drive/MyDrive/MediaGen/hf_cache"
       },
       {
         "key": "precision",

@@ -31,6 +31,8 @@ function main(ctx) {
         image_model_repo: active.cfg.image_model_repo,
         image_lora_repo: active.cfg.image_lora_repo,
         hf_token: active.cfg.hf_token,
+        weight_cache_mode: active.cfg.weight_cache_mode,
+        drive_cache_dir: active.cfg.drive_cache_dir,
         created_at: Date.now(),
       }
       jupyterPutFile(

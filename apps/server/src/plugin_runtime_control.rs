@@ -9,9 +9,10 @@ use serde_json::{json, Value};
 use tokio::sync::{Mutex as AsyncMutex, Notify};
 
 use crate::plugin_runtime_acquire::{
-    acquiring_placeholder, handle_acquiring_start_request, keepalive_active_runtimes,
-    overlay_acquiring_status, read_acquire_config, reconcile_acquiring_runtimes, run_runtime_flow,
-    with_acquiring_flag, AcquireConfig, AcquiringStates, ActiveRuntimeTracker,
+    acquiring_placeholder, discover_running_runtimes, handle_acquiring_start_request,
+    keepalive_active_runtimes, overlay_acquiring_status, read_acquire_config,
+    reconcile_acquiring_runtimes, run_runtime_flow, with_acquiring_flag, AcquireConfig,
+    AcquiringStates, ActiveRuntimeTracker,
 };
 use crate::store::AccountRecord;
 use crate::ServerState;
@@ -322,6 +323,7 @@ pub(crate) async fn stop_account_runtime(
 
 pub(crate) fn start_worker(state: web::Data<ServerState>) {
     actix_web::rt::spawn(async move {
+        discover_running_runtimes(&state).await;
         let mut last_schedule = tokio::time::Instant::now() - Duration::from_secs(30);
         let mut last_keepalive = tokio::time::Instant::now();
         loop {
@@ -330,7 +332,7 @@ pub(crate) fn start_worker(state: web::Data<ServerState>) {
                 last_schedule = tokio::time::Instant::now();
             }
             reconcile_acquiring_runtimes(&state).await;
-            if last_keepalive.elapsed() >= Duration::from_secs(180) {
+            if last_keepalive.elapsed() >= Duration::from_secs(120) {
                 keepalive_active_runtimes(&state).await;
                 last_keepalive = tokio::time::Instant::now();
             }

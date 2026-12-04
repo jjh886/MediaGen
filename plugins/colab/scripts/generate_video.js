@@ -23,6 +23,8 @@ function main(ctx) {
       text_encoder_repo: active.cfg.text_encoder_repo,
       video_model_repo: active.cfg.video_model_repo,
       hf_token: active.cfg.hf_token,
+      weight_cache_mode: active.cfg.weight_cache_mode,
+      drive_cache_dir: active.cfg.drive_cache_dir,
       created_at: Date.now(),
     }
     jupyterPutFile(
