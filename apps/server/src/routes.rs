@@ -49,6 +49,7 @@ pub async fn plugins(state: web::Data<ServerState>) -> impl Responder {
                 "tiers": manifest.tiers,
                 // 配置结构由插件声明；服务端只按公共协议原样透传，不解释字段含义。
                 "generation_settings": manifest.extra.get("generation_settings").cloned().unwrap_or(Value::Null),
+                "runtime_control": manifest.extra.get("runtime_control").cloned().unwrap_or(Value::Null),
                 "model_count": models.len(),
                 "supports_registration": manifest.extra
                     .get("registration")
@@ -318,14 +319,17 @@ pub async fn update_settings(
     state: web::Data<ServerState>,
     payload: web::Json<SettingsUpdate>,
 ) -> impl Responder {
-    let previous_interval = state.store.settings().check_interval_minutes;
+    let previous = state.store.settings();
     let data = state.store.update_settings(SettingsUpdate {
         api_address: Some(state.api_bind.0.clone()),
         api_port: Some(state.api_bind.1),
         ..payload.into_inner()
     });
-    if data.check_interval_minutes != previous_interval {
+    if data.check_interval_minutes != previous.check_interval_minutes {
         state.account_refresh.notify_schedule_changed();
+    }
+    if data.platform_generation_configs != previous.platform_generation_configs {
+        state.plugin_runtime.notify_schedule_changed();
     }
     HttpResponse::Ok().json(serde_json::json!({ "data": data }))
 }

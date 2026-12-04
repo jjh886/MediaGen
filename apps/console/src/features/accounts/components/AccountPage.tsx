@@ -3,12 +3,55 @@ import { InfiniteScrollTrigger, KtTabs, KtButton, KtConfirmDialog, KtAsyncState 
 import { fetchPlugins, type PluginInfo } from '@/shared/services/plugin-service'
 import { fetchAllProxies, type ProxyItem } from '@/shared/services/proxy-service'
 import { useAccountStore } from '../hooks/useAccountStore'
-import { refreshAccountQuota, type AccountConfigUpdate } from '../services/account-service'
+import {
+  fetchAccountRuntime,
+  refreshAccountQuota,
+  startAccountRuntime,
+  stopAccountRuntime,
+  type AccountConfigUpdate,
+  type AccountRuntimeStatus,
+} from '../services/account-service'
 import type { Account } from '../types/account'
 import AccountTable from './AccountTable'
 import AccountAddDialog from './AccountAddDialog'
 import AccountConfigModal from './AccountConfigModal'
 import BatchRegisterDialog from './BatchRegisterDialog'
+
+function RuntimeScheduleBanner({
+  supportsDailySchedule,
+  runtimeMap,
+  message,
+}: {
+  supportsDailySchedule: boolean
+  runtimeMap: Record<string, AccountRuntimeStatus>
+  message: string
+}) {
+  const schedule = Object.values(runtimeMap).find((item) => item.schedule)?.schedule
+  const acquiring = Object.values(runtimeMap).find(
+    (item) => item.acquiring || item.state === 'acquiring'
+  )
+  const scheduleText = supportsDailySchedule
+    ? schedule?.enabled && schedule.valid
+      ? `定时开关：每日 ${schedule.start} - ${schedule.stop}（${schedule.in_window ? '当前在时段内' : '当前在时段外'}，可在「设置」页调整）`
+      : '定时开关：仅手动开启/关闭（可在「设置」页开启每日定时时段与自动抢占）'
+    : ''
+  const statusText = message || acquiring?.detail || ''
+  if (!scheduleText && !statusText) return null
+  return (
+    <div
+      style={{
+        display: 'flex',
+        justifyContent: 'space-between',
+        gap: 12,
+        fontSize: 12,
+        color: 'var(--text-secondary)',
+      }}
+    >
+      <span>{scheduleText}</span>
+      {statusText && <span role="status">{statusText}</span>}
+    </div>
+  )
+}
 
 export default function AccountPage() {
   const {
@@ -39,6 +82,9 @@ export default function AccountPage() {
   const [pluginError, setPluginError] = useState('')
   const [quotaBusy, setQuotaBusy] = useState<string | null>(null)
   const [quotaMessage, setQuotaMessage] = useState('')
+  const [runtimeMap, setRuntimeMap] = useState<Record<string, AccountRuntimeStatus>>({})
+  const [runtimeBusy, setRuntimeBusy] = useState<string | null>(null)
+  const [runtimeMessage, setRuntimeMessage] = useState('')
   const scrollRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -85,6 +131,58 @@ export default function AccountPage() {
 
   const platformTabs = plugins.map((p) => ({ key: p.platform_id, label: p.display_name }))
   const activePlugin = plugins.find((p) => p.platform_id === activePlatform)
+  const supportsRuntime = Boolean(activePlugin?.runtime_control?.supports_manual_toggle)
+  const supportsSchedule = Boolean(activePlugin?.runtime_control?.supports_daily_schedule)
+
+  useEffect(() => {
+    if (!supportsRuntime || accounts.length === 0) {
+      setRuntimeMap({})
+      return
+    }
+    let active = true
+    void Promise.allSettled(
+      accounts.map(async (item) => [item.id, await fetchAccountRuntime(item.id)] as const)
+    ).then((results) => {
+      if (!active) return
+      const next: Record<string, AccountRuntimeStatus> = {}
+      for (const result of results) {
+        if (result.status === 'fulfilled') next[result.value[0]] = result.value[1]
+      }
+      setRuntimeMap(next)
+    })
+    return () => {
+      active = false
+    }
+  }, [supportsRuntime, accounts])
+
+  const hasActiveRuntime =
+    supportsRuntime &&
+    Object.values(runtimeMap).some(
+      (item) => item?.acquiring || item?.state === 'acquiring' || item?.running
+    )
+
+  useEffect(() => {
+    if (!hasActiveRuntime || accounts.length === 0) return
+    let active = true
+    const timer = window.setInterval(() => {
+      void Promise.allSettled(
+        accounts.map(async (item) => [item.id, await fetchAccountRuntime(item.id)] as const)
+      ).then((results) => {
+        if (!active) return
+        setRuntimeMap((prev) => {
+          const next = { ...prev }
+          for (const result of results) {
+            if (result.status === 'fulfilled') next[result.value[0]] = result.value[1]
+          }
+          return next
+        })
+      })
+    }, 8000)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [hasActiveRuntime, accounts])
 
   const confirmDelete = async () => {
     if (!deleteAccount) return
@@ -159,6 +257,23 @@ export default function AccountPage() {
     await update(id, updates)
   }
 
+  const handleToggleRuntime = async (account: Account, start: boolean) => {
+    if (runtimeBusy) return
+    setRuntimeBusy(account.id)
+    setRuntimeMessage('')
+    try {
+      const status = start
+        ? await startAccountRuntime(account.id)
+        : await stopAccountRuntime(account.id)
+      setRuntimeMap((prev) => ({ ...prev, [account.id]: status }))
+      setRuntimeMessage(status.detail || (start ? '运行环境已开启' : '运行环境已关闭'))
+    } catch (err) {
+      setRuntimeMessage(err instanceof Error ? err.message : '运行环境操作失败')
+    } finally {
+      setRuntimeBusy(null)
+    }
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: 16 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -184,6 +299,13 @@ export default function AccountPage() {
       </div>
 
       {quotaMessage && <div role="status">{quotaMessage}</div>}
+      {supportsRuntime && (
+        <RuntimeScheduleBanner
+          supportsDailySchedule={supportsSchedule}
+          runtimeMap={runtimeMap}
+          message={runtimeMessage}
+        />
+      )}
       <div ref={scrollRef} style={{ flex: 1, overflow: 'auto' }}>
         <KtAsyncState
           loading={loading}
@@ -197,6 +319,11 @@ export default function AccountPage() {
             <AccountTable
               accounts={accounts}
               proxies={proxies}
+              showRuntimeControl={supportsRuntime}
+              runtimeMap={runtimeMap}
+              runtimeBusy={runtimeBusy}
+              onStartRuntime={(item) => void handleToggleRuntime(item, true)}
+              onStopRuntime={(item) => void handleToggleRuntime(item, false)}
               onRefreshQuota={(account) => void handleRefreshQuota(account)}
               onRefreshAllQuota={() => void handleRefreshQuota()}
               quotaBusy={quotaBusy}

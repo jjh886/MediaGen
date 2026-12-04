@@ -78,6 +78,7 @@ pub fn server_state(root: std::path::PathBuf, plugin_loader: PluginLoader) -> Se
         generation_queue_enabled: true,
         generation_queue_notify: Arc::new(tokio::sync::Notify::new()),
         account_refresh: Arc::new(crate::account_status_refresh::AccountRefreshRuntime::default()),
+        plugin_runtime: Arc::new(crate::plugin_runtime_control::PluginRuntimeControl::default()),
         weixin: Arc::new(crate::weixin::WeixinRuntime::offline()),
     }
 }

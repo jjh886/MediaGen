@@ -187,3 +187,40 @@ export function fetchAccountModels(id: string, refresh = false): Promise<Account
     `/api/accounts/${encodeURIComponent(id)}/models?refresh=${refresh}`
   )
 }
+
+export interface AccountRuntimeSchedule {
+  enabled: boolean
+  start: string
+  stop: string
+  valid: boolean
+  in_window: boolean
+}
+
+export interface AccountRuntimeStatus {
+  running: boolean
+  acquiring?: boolean
+  state: string
+  detail?: string
+  accelerator?: string
+  endpoint?: string
+  attempt_count?: number
+  retry_interval_seconds?: number
+  next_attempt_at?: string
+  last_error?: string
+  updated_at?: string
+  schedule?: AccountRuntimeSchedule
+}
+
+export async function fetchAccountRuntime(id: string): Promise<AccountRuntimeStatus> {
+  return await apiGet<AccountRuntimeStatus>(`/api/accounts/${encodeURIComponent(id)}/runtime`)
+}
+
+export async function startAccountRuntime(id: string): Promise<AccountRuntimeStatus> {
+  return await apiPost<AccountRuntimeStatus>(
+    `/api/accounts/${encodeURIComponent(id)}/runtime/start`
+  )
+}
+
+export async function stopAccountRuntime(id: string): Promise<AccountRuntimeStatus> {
+  return await apiPost<AccountRuntimeStatus>(`/api/accounts/${encodeURIComponent(id)}/runtime/stop`)
+}

@@ -118,4 +118,47 @@ describe('紧凑账号列表', () => {
     fireEvent.click(single)
     expect(handlers.onRefreshQuota).toHaveBeenCalledOnce()
   })
+
+  it('开启运行环境控制时显示状态列和开启/关闭/取消抢占按钮', () => {
+    const handlers = callbacks()
+    const onStartRuntime = vi.fn()
+    const onStopRuntime = vi.fn()
+    const huntingAccount = { ...account, id: 'account-hunt', name: '抢占账号' }
+    render(
+      <AccountTable
+        accounts={[account, { ...account, id: 'account-two', name: '运行账号' }, huntingAccount]}
+        showRuntimeControl
+        runtimeMap={{
+          'account-one': { running: false, acquiring: false, state: 'stopped', accelerator: 'G4' },
+          'account-two': { running: true, acquiring: false, state: 'running', accelerator: 'G4' },
+          'account-hunt': {
+            running: false,
+            acquiring: true,
+            state: 'acquiring',
+            accelerator: 'G4 / H100',
+            attempt_count: 2,
+            detail: '正在抢占 G4 / H100 资源',
+          },
+        }}
+        onStartRuntime={onStartRuntime}
+        onStopRuntime={onStopRuntime}
+        {...handlers}
+      />
+    )
+    expect(screen.getAllByRole('columnheader')).toHaveLength(10)
+    expect(screen.getByText('运行环境')).toBeInTheDocument()
+    expect(screen.getByText('已停止')).toBeInTheDocument()
+    expect(screen.getByText('运行中')).toBeInTheDocument()
+    expect(screen.getByText('抢占中')).toBeInTheDocument()
+    expect(screen.getByText('G4 / H100 · 第2次')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '开启实例' }))
+    expect(onStartRuntime).toHaveBeenCalledWith(account)
+
+    fireEvent.click(screen.getByRole('button', { name: '关闭实例' }))
+    expect(onStopRuntime).toHaveBeenCalledWith({ ...account, id: 'account-two', name: '运行账号' })
+
+    fireEvent.click(screen.getByRole('button', { name: '取消抢占' }))
+    expect(onStopRuntime).toHaveBeenCalledWith(huntingAccount)
+  })
 })

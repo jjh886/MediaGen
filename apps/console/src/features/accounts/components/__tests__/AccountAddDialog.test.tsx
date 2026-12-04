@@ -305,6 +305,7 @@ describe('AccountAddDialog', () => {
     try {
       await act(async () => fireEvent.click(screen.getByText('打开登录页')))
       expect(screen.getByText('远程浏览器画面')).toBeInTheDocument()
+      expect(screen.getByText('请在页面中完成登录，检测成功后窗口会自动关闭')).toBeInTheDocument()
       await act(async () => vi.advanceTimersByTimeAsync(3000))
       expect(mocks.completeBrowserSession).toHaveBeenCalledOnce()
       expect(screen.queryByText('尚未检测到完整的 Google 登录身份')).not.toBeInTheDocument()

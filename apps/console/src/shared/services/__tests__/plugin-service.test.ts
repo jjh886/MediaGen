@@ -71,4 +71,31 @@ describe('fetchPlugins', () => {
       supports_registration: true,
     })
   })
+
+  it('解析可选的 runtime_control 能力声明', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        data: [
+          {
+            platform_id: 'compute',
+            display_name: 'Compute',
+            models: [],
+            runtime_control: {
+              supports_manual_toggle: true,
+              supports_daily_schedule: true,
+              supports_acquire_retry: true,
+            },
+          },
+        ],
+      })
+    )
+
+    const plugins = await fetchPlugins()
+
+    expect(plugins[0]?.runtime_control).toEqual({
+      supports_manual_toggle: true,
+      supports_daily_schedule: true,
+      supports_acquire_retry: true,
+    })
+  })
 })

@@ -1,5 +1,11 @@
 import { apiGet } from './http-api-client'
 
+export interface PluginRuntimeControl {
+  supports_manual_toggle: boolean
+  supports_daily_schedule: boolean
+  supports_acquire_retry?: boolean
+}
+
 export interface PluginInfo {
   id: string
   platform_id: string
@@ -7,6 +13,7 @@ export interface PluginInfo {
   model_count: number
   supports_registration: boolean
   generation_settings?: PluginGenerationSettings
+  runtime_control?: PluginRuntimeControl
 }
 
 export interface PluginGenerationSettingOption {
@@ -53,7 +60,18 @@ export async function fetchPlugins(): Promise<PluginInfo[]> {
     model_count: plugin.model_count ?? plugin.models?.length ?? 0,
     supports_registration: plugin.supports_registration ?? false,
     generation_settings: normalizeGenerationSettings(plugin.generation_settings),
+    runtime_control: normalizeRuntimeControl(plugin.runtime_control),
   }))
+}
+
+function normalizeRuntimeControl(value: unknown): PluginRuntimeControl | undefined {
+  const control = asRecord(value)
+  if (typeof control.supports_manual_toggle !== 'boolean') return undefined
+  return {
+    supports_manual_toggle: control.supports_manual_toggle,
+    supports_daily_schedule: control.supports_daily_schedule === true,
+    supports_acquire_retry: control.supports_acquire_retry === true,
+  }
 }
 
 export async function fetchPluginQuotas(): Promise<PluginQuotaInfo[]> {

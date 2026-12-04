@@ -4,6 +4,7 @@ import { RefreshCw } from 'lucide-react'
 import { KtTable, KtBadge, KtButton } from '@/shared/ui'
 import type { Column } from '@/shared/ui'
 import type { Account } from '../types/account'
+import type { AccountRuntimeStatus } from '../services/account-service'
 import AccountQuotaSummary from './AccountQuotaSummary'
 import { accountResetText, accountStateLabel, accountStateVariant } from '../utils/account-status'
 import './account-table.css'
@@ -120,9 +121,51 @@ function UsageCell({
     </div>
   )
 }
+function AccountRuntimeCell({
+  account,
+  runtime,
+  busy,
+}: {
+  account: Account
+  runtime?: AccountRuntimeStatus
+  busy: boolean
+}) {
+  if (account.login_state === 'disabled') {
+    return <span className="account-table__small">已停用</span>
+  }
+  const acquiring = Boolean(runtime?.acquiring || runtime?.state === 'acquiring')
+  const variant = busy ? 'info' : runtime?.running ? 'success' : acquiring ? 'warning' : 'disabled'
+  const label = busy
+    ? '切换中'
+    : runtime
+      ? runtime.running
+        ? '运行中'
+        : acquiring
+          ? '抢占中'
+          : '已停止'
+      : '未检测'
+  const attempts =
+    runtime?.attempt_count && runtime.attempt_count > 0 ? ` · 第${runtime.attempt_count}次` : ''
+  return (
+    <div className="account-table__state" title={runtime?.detail || label}>
+      <KtBadge variant={variant}>{label}</KtBadge>
+      {(runtime?.accelerator || attempts) && (
+        <span className="account-table__small">
+          {(runtime?.accelerator || '付费GPU') + attempts}
+        </span>
+      )}
+    </div>
+  )
+}
+
 interface AccountTableProps {
   accounts: Account[]
   proxies?: ProxyItem[]
+  showRuntimeControl?: boolean
+  runtimeMap?: Record<string, AccountRuntimeStatus>
+  runtimeBusy?: string | null
+  onStartRuntime?: (account: Account) => void
+  onStopRuntime?: (account: Account) => void
   onRefreshQuota?: (account: Account) => void
   onRefreshAllQuota?: () => void
   quotaBusy?: string | null
@@ -134,6 +177,11 @@ interface AccountTableProps {
 export default function AccountTable({
   accounts,
   proxies = [],
+  showRuntimeControl = false,
+  runtimeMap = {},
+  runtimeBusy = null,
+  onStartRuntime,
+  onStopRuntime,
   onConfigure,
   onRelogin,
   onToggle,
@@ -159,6 +207,23 @@ export default function AccountTable({
       maxWidth: 150,
       render: (r) => <AccountStateCell account={r} />,
     },
+    ...(showRuntimeControl
+      ? [
+          {
+            key: 'runtime',
+            title: '运行环境',
+            width: 130,
+            minWidth: 110,
+            render: (r: Account) => (
+              <AccountRuntimeCell
+                account={r}
+                runtime={runtimeMap[r.id]}
+                busy={runtimeBusy === r.id}
+              />
+            ),
+          },
+        ]
+      : []),
     {
       key: 'quota_windows',
       title: '剩余额度',
@@ -273,31 +338,49 @@ export default function AccountTable({
     {
       key: 'actions',
       title: '操作',
-      width: 136,
-      minWidth: 136,
+      width: showRuntimeControl ? 184 : 136,
+      minWidth: showRuntimeControl ? 184 : 136,
       sticky: 'right',
       resizable: false,
-      render: (r) => (
-        <div className="account-table__actions">
-          <KtButton size="sm" variant="text" style={actionStyle} onClick={() => onConfigure(r)}>
-            配置
-          </KtButton>
-          <KtButton size="sm" variant="text" style={actionStyle} onClick={() => onRelogin(r)}>
-            重新登录
-          </KtButton>
-          <KtButton size="sm" variant="text" style={actionStyle} onClick={() => onToggle(r)}>
-            {r.login_state === 'disabled' ? '启用' : '停用'}
-          </KtButton>
-          <KtButton
-            size="sm"
-            variant="text"
-            style={{ ...actionStyle, color: 'var(--color-error)' }}
-            onClick={() => onDelete(r)}
-          >
-            删除
-          </KtButton>
-        </div>
-      ),
+      render: (r) => {
+        const running = runtimeMap[r.id]?.running === true
+        const acquiring = Boolean(
+          runtimeMap[r.id]?.acquiring || runtimeMap[r.id]?.state === 'acquiring'
+        )
+        const activeOrHunting = running || acquiring
+        return (
+          <div className="account-table__actions">
+            {showRuntimeControl && (
+              <KtButton
+                size="sm"
+                variant="text"
+                style={actionStyle}
+                disabled={runtimeBusy === r.id || r.login_state === 'disabled'}
+                onClick={() => (activeOrHunting ? onStopRuntime?.(r) : onStartRuntime?.(r))}
+              >
+                {running ? '关闭实例' : acquiring ? '取消抢占' : '开启实例'}
+              </KtButton>
+            )}
+            <KtButton size="sm" variant="text" style={actionStyle} onClick={() => onConfigure(r)}>
+              配置
+            </KtButton>
+            <KtButton size="sm" variant="text" style={actionStyle} onClick={() => onRelogin(r)}>
+              重新登录
+            </KtButton>
+            <KtButton size="sm" variant="text" style={actionStyle} onClick={() => onToggle(r)}>
+              {r.login_state === 'disabled' ? '启用' : '停用'}
+            </KtButton>
+            <KtButton
+              size="sm"
+              variant="text"
+              style={{ ...actionStyle, color: 'var(--color-error)' }}
+              onClick={() => onDelete(r)}
+            >
+              删除
+            </KtButton>
+          </div>
+        )
+      },
     },
   ]
   return (

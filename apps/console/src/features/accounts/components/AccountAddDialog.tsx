@@ -236,25 +236,40 @@ export default function AccountAddDialog({
     >
       <div style={{ position: 'relative', height: '100%', minHeight: 0, textAlign: 'center' }}>
         {browserSession ? (
-          <>
-            <RemoteBrowserPanel session={browserSession} mode="login" />
-            {typeof browserSession.metadata?.login_instructions === 'string' && (
-              <div
-                style={{
-                  position: 'absolute',
-                  top: 12,
-                  left: 24,
-                  right: 24,
-                  padding: 12,
-                  borderRadius: 8,
-                  color: 'var(--text-primary)',
-                  background: 'var(--bg-primary)',
-                }}
-              >
-                {browserSession.metadata.login_instructions}
-              </div>
-            )}
-          </>
+          <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+            <div style={{ position: 'relative', flex: 1, minHeight: 0 }}>
+              <RemoteBrowserPanel session={browserSession} mode="login" />
+              {typeof browserSession.metadata?.login_instructions === 'string' && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: 12,
+                    left: 24,
+                    right: 24,
+                    padding: 12,
+                    borderRadius: 8,
+                    color: 'var(--text-primary)',
+                    background: 'var(--bg-primary)',
+                  }}
+                >
+                  {browserSession.metadata.login_instructions}
+                </div>
+              )}
+            </div>
+            <div
+              role="status"
+              style={{
+                padding: '8px 16px',
+                borderTop: '1px solid var(--border-primary)',
+                background: 'var(--bg-secondary)',
+                color: 'var(--text-secondary)',
+                fontSize: 12,
+                textAlign: 'left',
+              }}
+            >
+              {hintText}
+            </div>
+          </div>
         ) : loading ? (
           <div style={{ display: 'grid', placeItems: 'center', height: '100%' }}>
             <div

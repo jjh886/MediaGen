@@ -7,8 +7,11 @@ import {
   deleteAccount,
   fetchAccounts,
   fetchAccountModels,
+  fetchAccountRuntime,
   refreshAccountQuota,
   startAccountLoginSession,
+  startAccountRuntime,
+  stopAccountRuntime,
   toggleAccount,
   updateAccount,
 } from '../account-service'
@@ -331,5 +334,35 @@ describe('account-service', () => {
     expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'POST' })
     fetchMock.mockResolvedValueOnce(jsonResponse({ error: '额度暂时无法确认' }, 502))
     await expect(refreshAccountQuota('a/b')).rejects.toThrow('额度暂时无法确认')
+  })
+
+  it('查询与手动启停账号运行环境', async () => {
+    const status = { running: true, state: 'running', accelerator: 'G4' }
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse({ data: { ...status, running: false, state: 'stopped' } })
+      )
+      .mockResolvedValueOnce(jsonResponse({ data: status }))
+      .mockResolvedValueOnce(
+        jsonResponse({ data: { ...status, running: false, state: 'stopped' } })
+      )
+
+    await expect(fetchAccountRuntime('a/b')).resolves.toMatchObject({ running: false })
+    await expect(startAccountRuntime('a/b')).resolves.toMatchObject({ running: true })
+    await expect(stopAccountRuntime('a/b')).resolves.toMatchObject({ running: false })
+
+    expect(fetchMock).toHaveBeenNthCalledWith(1, '/api/accounts/a%2Fb/runtime', {
+      headers: { Accept: 'application/json' },
+    })
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      '/api/accounts/a%2Fb/runtime/start',
+      expect.objectContaining({ method: 'POST' })
+    )
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      3,
+      '/api/accounts/a%2Fb/runtime/stop',
+      expect.objectContaining({ method: 'POST' })
+    )
   })
 })

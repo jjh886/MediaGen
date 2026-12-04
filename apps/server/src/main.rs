@@ -59,6 +59,10 @@ mod plugin_live_tests;
 mod plugin_locks;
 mod plugin_login_prepare;
 mod plugin_process;
+mod plugin_runtime_acquire;
+mod plugin_runtime_control;
+#[cfg(test)]
+mod plugin_runtime_control_tests;
 mod plugin_scripts;
 mod port_process;
 mod protocol_api;
@@ -161,6 +165,7 @@ pub struct ServerState {
     pub(crate) generation_queue_enabled: bool,
     pub(crate) generation_queue_notify: Arc<Notify>,
     pub(crate) account_refresh: Arc<account_status_refresh::AccountRefreshRuntime>,
+    pub(crate) plugin_runtime: Arc<plugin_runtime_control::PluginRuntimeControl>,
     pub(crate) weixin: Arc<weixin::WeixinRuntime>,
 }
 
@@ -177,6 +182,7 @@ async fn main() -> std::io::Result<()> {
     upload_cleanup::start_worker(state.clone());
     video_creation::recover_pending(state.clone());
     account_status_refresh::start_worker(state.clone());
+    plugin_runtime_control::start_worker(state.clone());
     weixin::start_workers(state.clone());
     let console_dir = config.console_dir.clone();
     let bind = format!("{}:{}", config.host, config.port);
@@ -256,6 +262,7 @@ fn build_state(config: &ServerConfig) -> Result<ServerState, String> {
         generation_queue_enabled,
         generation_queue_notify: Arc::new(Notify::new()),
         account_refresh: Arc::new(account_status_refresh::AccountRefreshRuntime::default()),
+        plugin_runtime: Arc::new(plugin_runtime_control::PluginRuntimeControl::default()),
         weixin: Arc::new(weixin::WeixinRuntime::new().unwrap_or_else(|error| {
             eprintln!("[mediagen-server] 微信功能以离线模式启动: {error}");
             weixin::WeixinRuntime::offline()
@@ -284,6 +291,18 @@ fn configure_management_routes(cfg: &mut web::ServiceConfig) {
         .route(
             "/api/accounts/{id}/refresh-quota",
             web::post().to(account_status_refresh::refresh_quota),
+        )
+        .route(
+            "/api/accounts/{id}/runtime",
+            web::get().to(plugin_runtime_control::get_account_runtime),
+        )
+        .route(
+            "/api/accounts/{id}/runtime/start",
+            web::post().to(plugin_runtime_control::start_account_runtime),
+        )
+        .route(
+            "/api/accounts/{id}/runtime/stop",
+            web::post().to(plugin_runtime_control::stop_account_runtime),
         )
         .route("/api/accounts/{id}", web::post().to(update_account))
         .route("/api/accounts/{id}", web::delete().to(delete_account))
