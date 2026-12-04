@@ -1,0 +1,482 @@
+{
+  "schema_version": 1,
+  "version": "1.0.0",
+  "platform_id": "colab",
+  "display_name": "Google Colab",
+  "sort_order": 35,
+  "adapter_mode": "api",
+  "login_url": "https://colab.research.google.com/",
+  "workspace_url": "https://colab.research.google.com/",
+  "runtime_control": {
+    "supports_manual_toggle": true,
+    "supports_daily_schedule": true,
+    "supports_acquire_retry": true,
+    "default_start_time": "02:00",
+    "default_stop_time": "03:00"
+  },
+  "generation_settings": {
+    "title": "Google Colab（MiniMax H3 / H3-Image）",
+    "description": "控制 Google Colab GPU 实例规格、去拒绝版 Qwen3-VL-32B 编码器仓库及每日定时开关机时段。",
+    "notice": "不经过任何第三方中转，由 MediaGen 直连你的 Google Colab 会话；参考图与产物均不经过 Google Drive。",
+    "fields": [
+      {
+        "key": "gpu_accelerator",
+        "type": "select",
+        "label": "首选付费 GPU",
+        "hint": "仅使用付费算力，绝不降级到免费 T4；G4 (RTX PRO 6000 96GB) 最推荐。",
+        "default": "G4",
+        "options": [
+          { "value": "G4", "label": "G4 · RTX PRO 6000 96GB（推荐）" },
+          { "value": "H100", "label": "H100 · 80GB" },
+          { "value": "A100", "label": "A100 · 80GB" },
+          { "value": "L4", "label": "L4 · 24GB（仅建议量化）" }
+        ]
+      },
+      {
+        "key": "gpu_fallback_accelerators",
+        "type": "select",
+        "label": "备选付费 GPU 顺位",
+        "hint": "仅在首选付费卡暂无容量时依次尝试，同样严格限制为付费卡。",
+        "default": "",
+        "options": [
+          { "value": "", "label": "仅抢首选付费卡（不切换其他卡型）" },
+          { "value": "H100,A100", "label": "首选无卡时依次抢 H100 → A100" },
+          { "value": "G4,H100,A100", "label": "依次抢 G4 → H100 → A100" },
+          { "value": "G4,H100", "label": "依次抢 G4 → H100" },
+          { "value": "A100,H100", "label": "依次抢 A100 → H100" }
+        ]
+      },
+      {
+        "key": "runtime_acquire_retry_enabled",
+        "type": "select",
+        "label": "无资源时自动轮询抢占",
+        "hint": "开启后在目标付费 GPU 暂无容量时自动定期轮询，抢到后立即启动并就绪。",
+        "default": "true",
+        "options": [
+          { "value": "true", "label": "开启后台自动轮询抢占（推荐）" },
+          { "value": "false", "label": "仅尝试一次（无资源立即失败）" }
+        ]
+      },
+      {
+        "key": "runtime_acquire_interval_seconds",
+        "type": "select",
+        "label": "抢占轮询间隔",
+        "hint": "暂无可用付费 GPU 时每隔多久重新发起一次分配请求。",
+        "default": "60",
+        "options": [
+          { "value": "30", "label": "每 30 秒" },
+          { "value": "60", "label": "每 60 秒（推荐）" },
+          { "value": "120", "label": "每 2 分钟" },
+          { "value": "300", "label": "每 5 分钟" }
+        ]
+      },
+      {
+        "key": "precision",
+        "type": "select",
+        "label": "推理精度",
+        "hint": "96GB G4 推荐满血 BF16；80GB 卡跑长视频可切 FP8/INT8。",
+        "default": "bf16",
+        "options": [
+          { "value": "bf16", "label": "满血 BF16（推荐）" },
+          { "value": "fp8", "label": "FP8 量化" },
+          { "value": "int8", "label": "INT8 量化" }
+        ]
+      },
+      {
+        "key": "text_encoder_repo",
+        "type": "text",
+        "label": "编码器仓库（去拒绝版）",
+        "hint": "替换 H3 第 50 层文本/视觉条件编码器为移除拒绝方向版本。",
+        "placeholder": "huihui-ai/Huihui-Qwen3-VL-32B-Instruct-abliterated",
+        "default": "huihui-ai/Huihui-Qwen3-VL-32B-Instruct-abliterated"
+      },
+      {
+        "key": "image_model_repo",
+        "type": "text",
+        "label": "生图模型仓库",
+        "placeholder": "MiniMaxAI/MiniMax-H3-Image",
+        "default": "MiniMaxAI/MiniMax-H3-Image"
+      },
+      {
+        "key": "video_model_repo",
+        "type": "text",
+        "label": "生视频模型仓库",
+        "placeholder": "MiniMaxAI/MiniMax-H3",
+        "default": "MiniMaxAI/MiniMax-H3"
+      },
+      {
+        "key": "image_lora_repo",
+        "type": "text",
+        "label": "可选 LoRA 仓库",
+        "hint": "留空则只加载主干权重；可填写如 fal/MiniMax-H3-Realism-People-LoRA。",
+        "placeholder": "可选，例如 fal/MiniMax-H3-Realism-People-LoRA",
+        "default": ""
+      },
+      {
+        "key": "hf_token",
+        "type": "text",
+        "label": "Hugging Face Token",
+        "hint": "部分受限或私有仓库需要 HF 访问令牌。",
+        "placeholder": "可选，如 hf_...",
+        "default": ""
+      },
+      {
+        "key": "runtime_schedule_enabled",
+        "type": "select",
+        "label": "每日定时开关",
+        "hint": "开启后服务端会在每天指定时间段自动开启并在结束时自动释放 Colab GPU。",
+        "default": "false",
+        "options": [
+          { "value": "false", "label": "仅手动开启/关闭" },
+          { "value": "true", "label": "按每日时间段自动开启/关闭" }
+        ]
+      },
+      {
+        "key": "runtime_schedule_start",
+        "type": "text",
+        "label": "每日自动开启时间",
+        "hint": "24 小时制 HH:MM（按本机时区），如 02:00。",
+        "placeholder": "02:00",
+        "default": "02:00"
+      },
+      {
+        "key": "runtime_schedule_stop",
+        "type": "text",
+        "label": "每日自动关闭时间",
+        "hint": "24 小时制 HH:MM（支持跨零点如 23:30 到 00:30）。",
+        "placeholder": "03:00",
+        "default": "03:00"
+      },
+      {
+        "key": "auto_start_on_request",
+        "type": "select",
+        "label": "请求时未开机处理",
+        "hint": "默认实例未开启时直接提示，避免零散请求意外烧点。",
+        "default": "false",
+        "options": [
+          { "value": "false", "label": "未开启时拒绝请求（防意外扣点）" },
+          { "value": "true", "label": "收到请求时自动启动 GPU" }
+        ]
+      }
+    ]
+  },
+  "capabilities": {
+    "actions": [
+      "browser.run_script",
+      "file.read_json",
+      "file.write_json",
+      "file.read_base64",
+      "file.write_base64",
+      "file.inspect_image",
+      "file.inspect_media",
+      "http.request",
+      "http.websocket_open",
+      "http.websocket_send",
+      "http.websocket_receive",
+      "http.websocket_close",
+      "lock.acquire",
+      "lock.release",
+      "time.sleep",
+      "crypto.digest_bytes",
+      "crypto.base64_encode_utf8",
+      "crypto.base64_decode_latin1",
+      "crypto.random_uuid",
+      "crypto.random_base64url"
+    ],
+    "network_hosts": ["google.com", "googleapis.com", "googleusercontent.com", "colab.dev"],
+    "context_fields": [
+      "task_id",
+      "account_id",
+      "profile_dir",
+      "workspace_dir",
+      "request",
+      "model_id",
+      "model_capabilities",
+      "prompt",
+      "platform_config",
+      "image_aspect_ratio",
+      "video_aspect_ratio",
+      "generation_options",
+      "ref_image_dataurls",
+      "ref_image_locals",
+      "video_duration",
+      "max_images",
+      "seconds",
+      "size",
+      "quality",
+      "action",
+      "refresh_quota"
+    ]
+  },
+  "models": [
+    {
+      "model_id": "colab-minimax-h3-image",
+      "display_name": "MiniMax H3-Image",
+      "task_kind": "image",
+      "aliases": ["minimax-h3-image"],
+      "capabilities": {
+        "input_modalities": ["text", "image"],
+        "output_modalities": ["image"],
+        "input_types": ["text", "image"],
+        "streaming": false,
+        "reasoning": { "efforts": [] },
+        "file_extensions": ["png", "jpg", "jpeg", "webp"],
+        "attachment_limits": {
+          "max_files": 16,
+          "file_bytes": 20971520,
+          "note": "支持最多 16 张参考图输入，由已配置的去拒绝版编码器驱动。"
+        }
+      }
+    },
+    {
+      "model_id": "colab-minimax-h3",
+      "display_name": "MiniMax H3",
+      "task_kind": "video",
+      "aliases": ["minimax-h3"],
+      "capabilities": {
+        "input_modalities": ["text", "image"],
+        "output_modalities": ["video"],
+        "input_types": ["text", "image"],
+        "streaming": false,
+        "reasoning": { "efforts": [] },
+        "file_extensions": ["png", "jpg", "jpeg", "webp"],
+        "attachment_limits": {
+          "max_files": 16,
+          "file_bytes": 20971520,
+          "note": "支持文生/首尾帧/多参考图生视频并合成原生音频。"
+        }
+      }
+    }
+  ],
+  "tiers": {
+    "pro_plus": {
+      "display_name": "Colab Pro+",
+      "is_default": true,
+      "concurrency_limit": 8,
+      "daily_limit": 0,
+      "total_limit": 0,
+      "cooldown_seconds": 30,
+      "task_interval_seconds": 0
+    },
+    "pro": {
+      "display_name": "Colab Pro",
+      "concurrency_limit": 8,
+      "daily_limit": 0,
+      "total_limit": 0,
+      "cooldown_seconds": 30,
+      "task_interval_seconds": 0
+    },
+    "free": {
+      "display_name": "Free / Pay-As-You-Go",
+      "concurrency_limit": 1,
+      "daily_limit": 0,
+      "total_limit": 0,
+      "cooldown_seconds": 30,
+      "task_interval_seconds": 0
+    }
+  },
+  "registration": {
+    "enabled": false
+  },
+  "login_detection": {
+    "method": "js_script",
+    "script_files": ["account.js", "check_login.js"],
+    "await_promise": true
+  },
+  "login_credential_capture": {
+    "script_files": ["@shared/api_login_fingerprint.js", "account.js", "capture_auth.js"],
+    "await_promise": true,
+    "file_name": "auth.json",
+    "cookie_urls": ["https://colab.research.google.com/", "https://accounts.google.com/"]
+  },
+  "flows": {
+    "check_account": {
+      "steps": [
+        {
+          "action": "plugin.run_js",
+          "script_files": ["@shared/api_session.js", "account.js", "auth.js", "check_account.js"],
+          "timeout_ms": 90000,
+          "save_as": "health"
+        }
+      ]
+    },
+    "list_models": {
+      "steps": [
+        {
+          "action": "plugin.run_js",
+          "script_files": ["list_models.js"],
+          "timeout_ms": 60000,
+          "save_as": "result"
+        }
+      ]
+    },
+    "runtime_status": {
+      "steps": [
+        {
+          "action": "plugin.run_js",
+          "script_files": [
+            "@shared/api_session.js",
+            "account.js",
+            "auth.js",
+            "jupyter.js",
+            "worker_py.js",
+            "runtime.js",
+            "runtime_status.js"
+          ],
+          "timeout_ms": 60000,
+          "save_as": "result"
+        }
+      ]
+    },
+    "runtime_start": {
+      "steps": [
+        {
+          "action": "plugin.run_js",
+          "script_files": [
+            "@shared/api_session.js",
+            "account.js",
+            "auth.js",
+            "jupyter.js",
+            "worker_py.js",
+            "runtime.js",
+            "runtime_start.js"
+          ],
+          "timeout_ms": 300000,
+          "save_as": "result"
+        }
+      ]
+    },
+    "runtime_stop": {
+      "steps": [
+        {
+          "action": "plugin.run_js",
+          "script_files": [
+            "@shared/api_session.js",
+            "account.js",
+            "auth.js",
+            "jupyter.js",
+            "worker_py.js",
+            "runtime.js",
+            "runtime_stop.js"
+          ],
+          "timeout_ms": 90000,
+          "save_as": "result"
+        }
+      ]
+    },
+    "generate_image": {
+      "steps": [
+        {
+          "action": "plugin.run_js",
+          "script_files": [
+            "@shared/api_session.js",
+            "account.js",
+            "auth.js",
+            "jupyter.js",
+            "worker_py.js",
+            "runtime.js",
+            "generate_image.js"
+          ],
+          "timeout_ms": 3600000,
+          "save_as": "result"
+        }
+      ]
+    },
+    "generate_video": {
+      "steps": [
+        {
+          "action": "plugin.run_js",
+          "script_files": [
+            "@shared/api_session.js",
+            "account.js",
+            "auth.js",
+            "jupyter.js",
+            "worker_py.js",
+            "runtime.js",
+            "generate_video.js"
+          ],
+          "timeout_ms": 3600000,
+          "save_as": "result"
+        }
+      ]
+    }
+  },
+  "image_capabilities": {
+    "supports_generation": true,
+    "supports_edit": true,
+    "supports_mask": false,
+    "max_reference_images": 16,
+    "supported_output_formats": ["png", "jpeg", "webp"]
+  },
+  "video_capabilities": {
+    "supports_generation": true,
+    "supports_image_reference": true,
+    "max_reference_images": 16,
+    "default_duration_seconds": 5,
+    "min_duration_seconds": 5,
+    "max_duration_seconds": 15,
+    "supported_seconds": ["5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"],
+    "default_size": "1280x720",
+    "supported_aspect_ratios": ["auto", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
+    "output_format": "mp4"
+  },
+  "failure_strategy": [
+    {
+      "contains_any": ["runtime_stopped", "missing_input", "invalid_input"],
+      "category": "invalid_request",
+      "retry_action": "fail",
+      "usage_consumed": false
+    },
+    {
+      "contains_any": ["LOGIN_EXPIRED", "HTTP 401"],
+      "category": "login_expired",
+      "retry_action": "failover",
+      "account_state": "login_expired",
+      "usage_consumed": false
+    },
+    {
+      "contains_any": ["verification_required"],
+      "category": "verification_required",
+      "retry_action": "failover",
+      "account_state": "verification_required",
+      "usage_consumed": false
+    },
+    {
+      "contains_any": ["quota_exhausted"],
+      "category": "quota_exhausted",
+      "retry_action": "failover",
+      "account_state": "daily_quota_exhausted",
+      "usage_consumed": false
+    },
+    {
+      "contains_any": ["rate_limit_exceeded", "HTTP 429"],
+      "category": "account_rate_limited",
+      "retry_action": "failover",
+      "account_state": "cooldown",
+      "cooldown_seconds": 120,
+      "usage_consumed": false
+    },
+    {
+      "contains_any": [
+        "AUTH_INCONCLUSIVE",
+        "temporary_unavailable",
+        "generation_timeout",
+        "timeout",
+        "HTTP 500",
+        "HTTP 502",
+        "HTTP 503",
+        "HTTP 504"
+      ],
+      "category": "transient_network",
+      "retry_action": "same_account_retry",
+      "same_error_threshold": 3,
+      "threshold_cooldown_seconds": 300,
+      "usage_consumed": false
+    }
+  ],
+  "task_recovery": {
+    "media_types": ["image", "video"],
+    "checkpoint_field": "job_id"
+  },
+  "protected_json_files": ["auth.json", "runtime.json"]
+}

@@ -1,3 +1,12 @@
 {
-  "plugins": ["chatgpt", "codex", "grok", "doubao-api", "deepseek-api", "gemini", "antigravity"]
+  "plugins": [
+    "chatgpt",
+    "codex",
+    "grok",
+    "doubao-api",
+    "deepseek-api",
+    "gemini",
+    "antigravity",
+    "colab"
+  ]
 }
