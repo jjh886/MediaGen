@@ -354,21 +354,22 @@ function colabInjectWorkerAndConfig(session, runtime, cfg) {
   )
   runtime.injected_config_sig = colabConfigFingerprint(cfg)
 
+  const state = colabReadWorkerState(runtime)
+  const alive = colabWorkerAlive(runtime)
+  const sameVersion = Boolean(state && state.worker_version === COLAB_WORKER_VERSION)
+  const busy = Boolean(state && state.active_job)
+
   let shouldMountDrive = false
   const wantsDriveMount =
     (cfg.weight_cache_mode === 'drive' || cfg.weight_cache_mode === 'auto') &&
     String(cfg.drive_cache_dir || '/content/drive/MyDrive/MediaGen/hf_cache').startsWith(
       '/content/drive'
     )
-  if (wantsDriveMount && !colabDriveMounted(runtime)) {
+  if (wantsDriveMount && !(alive && busy) && !colabDriveMounted(runtime)) {
     const prop = colabPropagateDriveCredentials(session, runtime.endpoint)
     shouldMountDrive = Boolean(prop?.ok)
   }
 
-  const state = colabReadWorkerState(runtime)
-  const alive = colabWorkerAlive(runtime)
-  const sameVersion = Boolean(state && state.worker_version === COLAB_WORKER_VERSION)
-  const busy = Boolean(state && state.active_job)
   if (alive && sameVersion && !shouldMountDrive) {
     return 'WORKER_CONFIG_SYNCED'
   }
