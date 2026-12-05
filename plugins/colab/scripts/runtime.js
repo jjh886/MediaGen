@@ -18,6 +18,16 @@ function colabRuntimeConfig(ctx) {
     image_model_repo: String(cfg.image_model_repo || '').trim() || 'MiniMaxAI/MiniMax-H3-Image',
     video_model_repo: String(cfg.video_model_repo || '').trim() || 'MiniMaxAI/MiniMax-H3',
     image_lora_repo: String(cfg.image_lora_repo || '').trim(),
+    video_lora_repo: String(cfg.video_lora_repo || '').trim(),
+    video_lora_scale: (() => {
+      const raw = Number.parseFloat(String(cfg.video_lora_scale ?? '1.0').trim())
+      if (!Number.isFinite(raw) || raw <= 0) return 1.0
+      return Math.min(3.0, Math.max(0.05, Math.round(raw * 1000) / 1000))
+    })(),
+    video_inference_steps: (() => {
+      const raw = Number.parseInt(String(cfg.video_inference_steps ?? '').trim(), 10)
+      return Number.isFinite(raw) && raw >= 1 && raw <= 100 ? raw : 0
+    })(),
     hf_token: String(cfg.hf_token || '').trim(),
     auto_start_on_request: String(cfg.auto_start_on_request || 'false') === 'true',
   }

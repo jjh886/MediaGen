@@ -1,4 +1,4 @@
-const COLAB_WORKER_VERSION = '2026-12-05-v6'
+const COLAB_WORKER_VERSION = '2026-12-05-v7'
 
 const COLAB_WORKER_CACHE_PY = [
   'import concurrent.futures',
@@ -14,7 +14,7 @@ const COLAB_WORKER_CACHE_PY = [
   'import time',
   'import traceback',
   '',
-  'WORKER_VERSION = "2026-12-05-v6"',
+  'WORKER_VERSION = "2026-12-05-v7"',
   'BASE_DIR = "/content" if os.path.isdir("/content") else os.getcwd()',
   'JOBS_DIR = os.path.join(BASE_DIR, "mediagen_jobs")',
   'LOCAL_MODELS_DIR = os.path.join(BASE_DIR, "local_models")',

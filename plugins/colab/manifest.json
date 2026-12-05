@@ -161,10 +161,42 @@
       {
         "key": "image_lora_repo",
         "type": "text",
-        "label": "可选 LoRA 仓库",
-        "hint": "留空则只加载主干权重；可填写如 fal/MiniMax-H3-Realism-People-LoRA。",
+        "label": "生图 LoRA 仓库（可选）",
+        "hint": "留空则只加载生图主干；支持 HF 仓库（可带 repo:file.safetensors）或云盘本地 .safetensors 路径，如 fal/MiniMax-H3-Realism-People-LoRA。",
         "placeholder": "可选，例如 fal/MiniMax-H3-Realism-People-LoRA",
         "default": ""
+      },
+      {
+        "key": "video_lora_repo",
+        "type": "text",
+        "label": "生视频 LoRA / Turbo 加速仓库",
+        "hint": "支持 HF 仓库、repo:file.safetensors 或云盘本地路径。4~8 步 Turbo 示例：lightx2v/Minimax-h3-Turbo:minimax_h3_fl2v_turbo_8step_v1.2_768p_bf16.safetensors、Pika-Labs/Pika-H3-Flex-Turbo-LoRA:pika_h3_flex_turbo_4step_fl2va.safetensors 或 larryvrh/MiniMax-H3-Turbo-Lora:minimax_h3_turbo_v4_step600_ema.safetensors。",
+        "placeholder": "可选，例如 Pika-Labs/Pika-H3-Flex-Turbo-LoRA:pika_h3_flex_turbo_4step_fl2va.safetensors",
+        "default": ""
+      },
+      {
+        "key": "video_lora_scale",
+        "type": "text",
+        "label": "生视频 LoRA 强度",
+        "hint": "Turbo 加速 LoRA 建议保持 1.0；范围 0.05–3.0。",
+        "placeholder": "1.0",
+        "default": "1.0"
+      },
+      {
+        "key": "video_inference_steps",
+        "type": "select",
+        "label": "生视频推理步数",
+        "hint": "挂载 4~8 步 Turbo LoRA 时可大幅提速省点；未挂 Turbo LoRA 建议保持默认约 50 步。",
+        "default": "",
+        "options": [
+          { "value": "", "label": "模型默认（约 50 步）" },
+          { "value": "4", "label": "4 步（极速 Turbo）" },
+          { "value": "6", "label": "6 步（均衡 Turbo）" },
+          { "value": "8", "label": "8 步（高清 Turbo）" },
+          { "value": "16", "label": "16 步（精简标准）" },
+          { "value": "28", "label": "28 步（常规标准）" },
+          { "value": "50", "label": "50 步（完整原版）" }
+        ]
       },
       {
         "key": "hf_token",

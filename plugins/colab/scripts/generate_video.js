@@ -22,6 +22,11 @@ function main(ctx) {
       precision: active.cfg.precision,
       text_encoder_repo: active.cfg.text_encoder_repo,
       video_model_repo: active.cfg.video_model_repo,
+      video_lora_repo: active.cfg.video_lora_repo,
+      video_lora_scale: active.cfg.video_lora_scale,
+      ...(active.cfg.video_inference_steps > 0
+        ? { num_inference_steps: active.cfg.video_inference_steps }
+        : {}),
       hf_token: active.cfg.hf_token,
       weight_cache_mode: active.cfg.weight_cache_mode,
       drive_cache_dir: active.cfg.drive_cache_dir,

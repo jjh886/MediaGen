@@ -277,6 +277,7 @@ function colabPropagateDriveCredentials(session, endpoint) {
     const getRes = colabRequest(session, url, {
       method: 'GET',
       timeout_ms: 30000,
+      headers: { 'x-colab-tunnel': 'Google' },
       label: '申请 Colab Drive 凭证传播令牌',
     })
     const initial = colabStripXssi(getRes.body_text)
@@ -289,7 +290,7 @@ function colabPropagateDriveCredentials(session, endpoint) {
       timeout_ms: 30000,
       body_format: 'text',
       body: '',
-      headers: { 'x-goog-colab-token': xsrf },
+      headers: { 'x-goog-colab-token': xsrf, 'x-colab-tunnel': 'Google' },
       label: '传播 Colab Drive 访问凭证',
     })
     const result = colabStripXssi(postRes.body_text) || {}
