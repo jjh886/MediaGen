@@ -85,7 +85,7 @@
         "key": "weight_cache_mode",
         "type": "select",
         "label": "模型权重缓存位置",
-        "hint": "自动模式检测到已挂载 Google Drive 且空间充足（>=80GB）或已有缓存时优先复用云盘权重，避免每次重启从 Hugging Face 重下；三模型全套约 190GB，需 Google One 云盘空间。",
+        "hint": "自动模式检测到已挂载 Google Drive 且空间充足（>=80GB）或已有缓存时优先复用云盘权重，避免每次重启从 Hugging Face 重下；三模型精简版全套约 261GB，需 Google One 云盘空间。",
         "default": "auto",
         "options": [
           { "value": "auto", "label": "自动优先 Google Drive（未挂载时回退本地盘，推荐）" },
@@ -100,6 +100,29 @@
         "hint": "配合 Google Drive 持久化缓存 Hugging Face 权重，本地磁盘清理时绝不会删除云盘内权重。",
         "placeholder": "/content/drive/MyDrive/MediaGen/hf_cache",
         "default": "/content/drive/MyDrive/MediaGen/hf_cache"
+      },
+      {
+        "key": "drive_stage_to_local",
+        "type": "select",
+        "label": "云盘权重加载策略",
+        "hint": "生产强烈推荐先 8 线程并行拷贝到实例本地 NVMe SSD 再加载，规避 DriveFS 随机读慢与 FUSE 超时抖动；磁盘不足时自动回退直读云盘。",
+        "default": "true",
+        "options": [
+          { "value": "true", "label": "并行预热到实例本地 NVMe 后加载（生产最快，推荐）" },
+          { "value": "false", "label": "直接从 Google Drive FUSE 读取（省本地盘）" }
+        ]
+      },
+      {
+        "key": "prewarm_on_start",
+        "type": "select",
+        "label": "开机自动预热模型",
+        "hint": "GPU 实例启动就绪后自动在后台预加载编码器与目标模型进内存/显存，首个业务请求免冷启动等待。",
+        "default": "image",
+        "options": [
+          { "value": "image", "label": "开机自动预热生图管线（推荐）" },
+          { "value": "video", "label": "开机自动预热生视频管线" },
+          { "value": "none", "label": "不预热（收到首个请求时再加载）" }
+        ]
       },
       {
         "key": "precision",
@@ -350,6 +373,7 @@
             "account.js",
             "auth.js",
             "jupyter.js",
+            "worker_cache_py.js",
             "worker_py.js",
             "runtime.js",
             "runtime_status.js"
@@ -368,6 +392,7 @@
             "account.js",
             "auth.js",
             "jupyter.js",
+            "worker_cache_py.js",
             "worker_py.js",
             "runtime.js",
             "runtime_start.js"
@@ -386,6 +411,7 @@
             "account.js",
             "auth.js",
             "jupyter.js",
+            "worker_cache_py.js",
             "worker_py.js",
             "runtime.js",
             "runtime_stop.js"
@@ -404,6 +430,7 @@
             "account.js",
             "auth.js",
             "jupyter.js",
+            "worker_cache_py.js",
             "worker_py.js",
             "runtime.js",
             "generate_image.js"
@@ -422,6 +449,7 @@
             "account.js",
             "auth.js",
             "jupyter.js",
+            "worker_cache_py.js",
             "worker_py.js",
             "runtime.js",
             "generate_video.js"

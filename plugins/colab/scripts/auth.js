@@ -167,7 +167,15 @@ function colabAssignRuntime(session, accelerator) {
             String(item?.accelerator || '')
               .trim()
               .toUpperCase() === acc
-        ) || (msg.includes('HTTP 412') ? list.find((item) => item?.endpoint) : null)
+        ) ||
+        (msg.includes('HTTP 412')
+          ? list.find((item) => {
+              const foundAcc = String(item?.accelerator || '')
+                .trim()
+                .toUpperCase()
+              return item?.endpoint && COLAB_PAID_ACCELERATORS.includes(foundAcc)
+            })
+          : null)
       if (existing) {
         if (existing.runtimeProxyInfo?.url) return existing
         const refreshed = colabRefreshProxyToken(session, existing.endpoint)

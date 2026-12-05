@@ -33,6 +33,7 @@ function main(ctx) {
         hf_token: active.cfg.hf_token,
         weight_cache_mode: active.cfg.weight_cache_mode,
         drive_cache_dir: active.cfg.drive_cache_dir,
+        drive_stage_to_local: active.cfg.drive_stage_to_local,
         created_at: Date.now(),
       }
       jupyterPutFile(

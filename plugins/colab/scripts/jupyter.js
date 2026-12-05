@@ -307,6 +307,8 @@ function colabBuildInjectedConfig(cfg) {
     hf_token: cfg.hf_token,
     weight_cache_mode: cfg.weight_cache_mode,
     drive_cache_dir: cfg.drive_cache_dir,
+    drive_stage_to_local: cfg.drive_stage_to_local,
+    prewarm_on_start: cfg.prewarm_on_start,
     worker_version: COLAB_WORKER_VERSION,
     updated_at: new Date().toISOString(),
   }
@@ -322,6 +324,8 @@ function colabConfigFingerprint(cfg) {
     cfg.hf_token,
     cfg.weight_cache_mode,
     cfg.drive_cache_dir,
+    cfg.drive_stage_to_local,
+    cfg.prewarm_on_start,
     COLAB_WORKER_VERSION,
   ])
   const encoded = host.call('crypto.base64_encode_utf8', { text: raw }).value

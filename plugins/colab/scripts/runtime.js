@@ -9,6 +9,8 @@ function colabRuntimeConfig(ctx) {
     drive_cache_dir:
       String(cfg.drive_cache_dir || '/content/drive/MyDrive/MediaGen/hf_cache').trim() ||
       '/content/drive/MyDrive/MediaGen/hf_cache',
+    drive_stage_to_local: String(cfg.drive_stage_to_local || 'true') !== 'false',
+    prewarm_on_start: String(cfg.prewarm_on_start || 'image').trim() || 'image',
     precision: String(cfg.precision || 'bf16').trim() || 'bf16',
     text_encoder_repo:
       String(cfg.text_encoder_repo || '').trim() ||
@@ -42,8 +44,22 @@ function colabTargetAccelerators(cfg) {
   return targets
 }
 
-function colabFindLiveAssignment(session, savedRuntime, allowedTargets, adoptAny = true) {
-  const all = colabListAssignments(session).filter((item) => item?.endpoint)
+function colabIsCompatibleGpuAssignment(item) {
+  const acc = String(item?.accelerator || '')
+    .trim()
+    .toUpperCase()
+  return Boolean(acc && COLAB_PAID_ACCELERATORS.includes(acc))
+}
+
+function colabFindLiveAssignment(
+  session,
+  savedRuntime,
+  allowedTargets,
+  adoptAny = true,
+  requireGpu = true
+) {
+  const raw = colabListAssignments(session).filter((item) => item?.endpoint)
+  const all = requireGpu ? raw.filter(colabIsCompatibleGpuAssignment) : raw
   const allowed = (Array.isArray(allowedTargets) ? allowedTargets : [])
     .map((item) =>
       String(item || '')
@@ -78,24 +94,42 @@ function colabFindLiveAssignment(session, savedRuntime, allowedTargets, adoptAny
 }
 
 function colabKeepAliveTick(ctx, session, runtime, force = false) {
-  let updated = jupyterRefreshIfNeeded(ctx, session, runtime)
-  const now = Date.now()
-  if (force || !updated.last_keepalive_at || now - Number(updated.last_keepalive_at) >= 60000) {
-    try {
-      colabSendKeepAlive(session, updated.endpoint)
-      updated.last_keepalive_at = Date.now()
-    } catch (_) {}
-  }
-  if (
-    force ||
-    !updated.last_kernel_ping_at ||
-    now - Number(updated.last_kernel_ping_at) >= 300000
-  ) {
-    if (jupyterPingKernelActivity(updated)) {
-      updated.last_kernel_ping_at = Date.now()
+  const key = 'colab-ka:' + String(ctx?.profile_dir || 'default')
+  host.call('lock.acquire', { key })
+  try {
+    const saved = jupyterReadRuntime(ctx)
+    const base =
+      saved?.endpoint && runtime?.endpoint && saved.endpoint === runtime.endpoint
+        ? { ...runtime, ...saved }
+        : runtime
+    let updated = jupyterRefreshIfNeeded(ctx, session, base)
+    let changed =
+      updated.proxy_url !== base?.proxy_url || updated.token_expires_at !== base?.token_expires_at
+    const now = Date.now()
+    if (force || !updated.last_keepalive_at || now - Number(updated.last_keepalive_at) >= 60000) {
+      try {
+        colabSendKeepAlive(session, updated.endpoint)
+        updated.last_keepalive_at = Date.now()
+        changed = true
+      } catch (_) {}
     }
+    if (
+      force ||
+      !updated.last_kernel_ping_at ||
+      now - Number(updated.last_kernel_ping_at) >= 300000
+    ) {
+      if (jupyterPingKernelActivity(updated)) {
+        updated.last_kernel_ping_at = Date.now()
+        changed = true
+      }
+    }
+    if (changed && saved?.endpoint === updated.endpoint) {
+      jupyterSaveRuntime(ctx, updated)
+    }
+    return updated
+  } finally {
+    host.call('lock.release', { key })
   }
-  return updated
 }
 
 function colabRuntimeFromAssignment(assignment, fallbackAccelerator) {
@@ -226,7 +260,7 @@ function colabStopRuntime(ctx) {
     const endpoints = new Set()
     if (saved?.endpoint) endpoints.add(saved.endpoint)
     for (const item of colabListAssignments(session)) {
-      if (item?.endpoint) endpoints.add(item.endpoint)
+      if (item?.endpoint && colabIsCompatibleGpuAssignment(item)) endpoints.add(item.endpoint)
     }
     for (const endpoint of endpoints) {
       colabUnassignRuntime(session, endpoint)
@@ -252,14 +286,33 @@ function colabStatusRuntime(ctx) {
   const targets = colabTargetAccelerators(cfg)
   const targetLabel = targets.join(' / ')
   const saved = jupyterReadRuntime(ctx)
-  const assignment = colabFindLiveAssignment(session, saved, targets, cfg.adopt_existing_runtime)
+  const assignment = colabFindLiveAssignment(
+    session,
+    saved,
+    targets,
+    cfg.adopt_existing_runtime,
+    true
+  )
   if (!assignment) {
+    const incompatible = colabListAssignments(session)
+      .filter((item) => item?.endpoint && !colabIsCompatibleGpuAssignment(item))
+      .map(
+        (item) =>
+          String(item?.accelerator || 'NONE')
+            .trim()
+            .toUpperCase() || 'NONE'
+      )
+    const uniqueIncompat = [...new Set(incompatible)]
     const stopped = {
       running: false,
       state: 'stopped',
       accelerator: targetLabel,
       endpoint: '',
-      detail: 'Colab GPU 实例未启动',
+      detail: uniqueIncompat.length
+        ? '检测到不兼容实例（' +
+          uniqueIncompat.join('/') +
+          ' 显存不足，已自动忽略），请切换到 G4/H100/A100 付费 GPU 或点击开启实例抢占付费卡'
+        : 'Colab GPU 实例未启动',
       updated_at: new Date().toISOString(),
     }
     jupyterSaveRuntime(ctx, stopped)
@@ -372,7 +425,7 @@ function colabPollJob(ctx, session, runtime, jobId, timeoutMs = 3300000) {
     } catch (err) {
       consecutiveReadErrors++
       if (consecutiveReadErrors >= 3) {
-        if (!colabFindLiveAssignment(session, currentRuntime, null, true)) {
+        if (!colabFindLiveAssignment(session, currentRuntime, null, true, true)) {
           throw new Error('runtime_stopped: Google Colab 实例已断开或被回收，请重新开启实例后重试')
         }
         throw err
@@ -388,11 +441,11 @@ function colabPollJob(ctx, session, runtime, jobId, timeoutMs = 3300000) {
       }
     } else if (Date.now() - lastLivenessCheckAt >= 30000) {
       lastLivenessCheckAt = Date.now()
-      if (!colabFindLiveAssignment(session, currentRuntime, null, true)) {
+      if (!colabFindLiveAssignment(session, currentRuntime, null, true, true)) {
         throw new Error('runtime_stopped: Google Colab 实例已断开或被回收，请重新开启实例后重试')
       }
     }
-    host.call('time.sleep', { milliseconds: 3000 })
+    host.call('time.sleep', { milliseconds: 1500 })
   }
   throw new Error('generation_timeout: Colab 生成任务超时')
 }
