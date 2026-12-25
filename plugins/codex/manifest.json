@@ -1,212 +1,81 @@
 {
-  "protected_json_files": ["auth.json"],
+  "package_assets": ["scripts/device_attestation.cjs"],
+  "schema_version": 1,
+  "version": "2.0.1",
   "platform_id": "codex",
   "display_name": "codex",
   "sort_order": 20,
   "adapter_mode": "api",
   "login_url": "https://auth.openai.com/oauth/authorize",
   "workspace_url": "https://chatgpt.com/",
-  "discovered_model_metadata": {
-    "codex-gpt-6-astra": {
-      "attachment_limits": {
-        "max_files": null,
-        "file_bytes": null,
-        "source": "https://chatgpt.com/backend-api/codex/",
-        "note": "订阅入口未公布单文件大小和数量。"
-      },
-      "format_examples": [
-        "pdf",
-        "txt",
-        "md",
-        "csv",
-        "json",
-        "py",
-        "js",
-        "ts",
-        "png",
-        "jpg",
-        "jpeg",
-        "webp"
-      ],
-      "pricing": {
-        "reference_only": true,
-        "source": "https://developers.openai.com/api/docs/models/gpt-6-astra",
-        "currency": "USD",
-        "unit": "1M tokens",
-        "input": 10,
-        "cached_input": 1,
-        "output": 50,
-        "status": "reference_only"
-      }
-    },
-    "codex-gpt-6-sol": {
-      "attachment_limits": {
-        "max_files": null,
-        "file_bytes": null,
-        "source": "https://chatgpt.com/backend-api/codex/",
-        "note": "订阅入口未公布单文件大小和数量。"
-      },
-      "format_examples": [
-        "pdf",
-        "txt",
-        "md",
-        "csv",
-        "json",
-        "py",
-        "js",
-        "ts",
-        "png",
-        "jpg",
-        "jpeg",
-        "webp"
-      ],
-      "pricing": {
-        "reference_only": true,
-        "source": "https://developers.openai.com/api/docs/models/gpt-6-sol",
-        "currency": "USD",
-        "unit": "1M tokens",
-        "input": 2,
-        "cached_input": 0.2,
-        "output": 10,
-        "status": "reference_only"
-      }
-    },
-    "codex-gpt-5.6-sol": {
-      "attachment_limits": {
-        "max_files": null,
-        "file_bytes": null,
-        "source": "https://chatgpt.com/backend-api/codex/",
-        "note": "订阅入口未公布单文件大小和数量。"
-      },
-      "format_examples": [
-        "pdf",
-        "txt",
-        "md",
-        "csv",
-        "json",
-        "py",
-        "js",
-        "ts",
-        "png",
-        "jpg",
-        "jpeg",
-        "webp"
-      ],
-      "pricing": {
-        "reference_only": true,
-        "source": "https://developers.openai.com/api/docs/models/gpt-5.6-sol",
-        "currency": "USD",
-        "unit": "1M tokens",
-        "input": 4,
-        "cached_input": 0.4,
-        "output": 20,
-        "valid_through": "2026-11-30",
-        "status": "reference_only"
-      }
-    },
-    "codex-gpt-5.6-terra": {
-      "attachment_limits": {
-        "max_files": null,
-        "file_bytes": null,
-        "source": "https://chatgpt.com/backend-api/codex/",
-        "note": "订阅入口未公布单文件大小和数量。"
-      },
-      "format_examples": [
-        "pdf",
-        "txt",
-        "md",
-        "csv",
-        "json",
-        "py",
-        "js",
-        "ts",
-        "png",
-        "jpg",
-        "jpeg",
-        "webp"
-      ],
-      "pricing": {
-        "reference_only": true,
-        "source": "https://developers.openai.com/api/docs/models/gpt-5.6-terra",
-        "currency": "USD",
-        "unit": "1M tokens",
-        "input": 2,
-        "cached_input": 0.2,
-        "output": 12,
-        "status": "reference_only"
-      }
-    },
-    "codex-gpt-5.6-luna": {
-      "attachment_limits": {
-        "max_files": null,
-        "file_bytes": null,
-        "source": "https://chatgpt.com/backend-api/codex/",
-        "note": "订阅入口未公布单文件大小和数量。"
-      },
-      "format_examples": [
-        "pdf",
-        "txt",
-        "md",
-        "csv",
-        "json",
-        "py",
-        "js",
-        "ts",
-        "png",
-        "jpg",
-        "jpeg",
-        "webp"
-      ],
-      "pricing": {
-        "reference_only": true,
-        "source": "https://developers.openai.com/api/docs/models/gpt-5.6-luna",
-        "currency": "USD",
-        "unit": "1M tokens",
-        "input": 0.2,
-        "cached_input": 0.02,
-        "output": 1.2,
-        "status": "reference_only"
-      }
-    }
+  "capabilities": {
+    "actions": [
+      "browser.close",
+      "browser.open_login",
+      "callback_server.respond",
+      "callback_server.start",
+      "callback_server.stop",
+      "callback_server.wait_request",
+      "crypto.base64_decode_latin1",
+      "crypto.base64url_decode_utf8",
+      "crypto.random_base64url",
+      "crypto.sha256_base64url",
+      "file.read_base64",
+      "file.read_json",
+      "file.write_json",
+      "http.request",
+      "http.sse_request",
+      "lock.acquire",
+      "lock.release"
+    ],
+    "network_hosts": ["auth.openai.com", "chatgpt.com"],
+    "context_fields": [
+      "background",
+      "image_action",
+      "image_aspect_ratio",
+      "image_size",
+      "input_fidelity",
+      "mask_image_dataurl",
+      "mask_image_url",
+      "max_images",
+      "moderation",
+      "output_compression",
+      "output_format",
+      "partial_images",
+      "platform_config",
+      "profile_dir",
+      "prompt",
+      "quality",
+      "request",
+      "ref_image_dataurls",
+      "ref_image_locals",
+      "ref_image_urls",
+      "size",
+      "model_id",
+      "model_capabilities",
+      "reasoning_effort",
+      "browser_os",
+      "browser_version",
+      "account",
+      "task_id",
+      "request_id",
+      "task_kind"
+    ]
   },
   "models": [
     {
       "model_id": "codex-gpt-image-2.6-sunburst",
       "display_name": "GPT Image 2.6 Sunburst",
       "task_kind": "image",
+      "aliases": ["gpt-image-2.6-sunburst"],
+      "alias_priority": 40,
       "capabilities": {
-        "pricing": {
-          "reference_only": true,
-          "source": "https://developers.openai.com/api/docs/pricing",
-          "currency": "USD",
-          "unit": "1M image tokens",
-          "input": 8,
-          "cached_input": 2,
-          "output": 30,
-          "rates": {
-            "text_input_per_1M_tokens": 5,
-            "text_cached_input_per_1M_tokens": 1.25
-          },
-          "status": "reference_only",
-          "note": " 当前账号通道的独立单价未公布，此处为官方其他计费通道参考价。"
-        },
-        "attachment_limits": {
-          "max_files": null,
-          "file_bytes": null,
-          "source": "https://chatgpt.com/backend-api/codex/",
-          "note": "订阅入口未公布单文件大小和数量。"
-        },
-        "file_extensions": ["png", "jpg", "jpeg", "webp"],
-        "reasoning": {
-          "efforts": []
-        },
+        "reasoning": { "efforts": [] },
         "input_modalities": ["text", "image"],
         "output_modalities": ["image"],
         "endpoints": ["/v1/images/generations", "/v1/images/edits"],
         "response_formats": ["png", "jpeg", "webp"],
-        "parameter_values": {
-          "quality": ["auto", "low", "medium", "high", "xhigh", "max"]
-        },
+        "parameter_values": { "quality": ["auto", "low", "medium", "high", "xhigh", "max"] },
         "input_types": ["text", "image"]
       }
     },
@@ -214,46 +83,24 @@
       "model_id": "codex-gpt-image-2.6-flare",
       "display_name": "GPT Image 2.6 Flare",
       "task_kind": "image",
+      "aliases": ["gpt-image-2.6-flare"],
+      "alias_priority": 40,
       "capabilities": {
-        "pricing": {
-          "reference_only": true,
-          "source": "https://developers.openai.com/api/docs/pricing",
-          "currency": "USD",
-          "unit": "1M image tokens",
-          "input": 8,
-          "cached_input": 2,
-          "output": 30,
-          "rates": {
-            "text_input_per_1M_tokens": 5,
-            "text_cached_input_per_1M_tokens": 1.25
-          },
-          "status": "reference_only",
-          "note": " 当前账号通道的独立单价未公布，此处为官方其他计费通道参考价。"
-        },
-        "attachment_limits": {
-          "max_files": null,
-          "file_bytes": null,
-          "source": "https://chatgpt.com/backend-api/codex/",
-          "note": "订阅入口未公布单文件大小和数量。"
-        },
-        "file_extensions": ["png", "jpg", "jpeg", "webp"],
-        "reasoning": {
-          "efforts": []
-        },
+        "reasoning": { "efforts": [] },
         "input_modalities": ["text", "image"],
         "output_modalities": ["image"],
         "endpoints": ["/v1/images/generations", "/v1/images/edits"],
         "response_formats": ["png", "jpeg", "webp"],
-        "parameter_values": {
-          "quality": ["auto", "low", "medium", "high", "xhigh", "max"]
-        },
+        "parameter_values": { "quality": ["auto", "low", "medium", "high", "xhigh", "max"] },
         "input_types": ["text", "image"]
       }
     },
     {
-      "model_id": "codex-gpt-6.2-sol",
-      "display_name": "GPT-6.2 Sol",
+      "model_id": "codex-gpt-6.3-astra",
+      "display_name": "GPT-6.3 Astra",
       "task_kind": "text",
+      "aliases": ["gpt-6.3-astra"],
+      "alias_priority": 40,
       "capabilities": {
         "format_examples": [
           "pdf",
@@ -269,14 +116,96 @@
           "jpeg",
           "webp"
         ],
-        "attachment_limits": {
-          "max_files": null,
-          "file_bytes": null,
-          "source": "https://chatgpt.com/backend-api/codex/",
-          "note": "订阅入口未公布单文件大小和数量。"
-        },
         "reasoning": {
-          "efforts": ["minimal", "low", "medium", "high", "xhigh", "max"],
+          "efforts": ["low", "medium", "high", "xhigh", "max"],
+          "default_effort": "low"
+        },
+        "context_window": 272000,
+        "max_context_window": 872000,
+        "tool_calling": true,
+        "input_modalities": ["text", "image", "audio", "file"],
+        "output_modalities": ["text"],
+        "endpoints": ["/v1/responses", "/v1/chat/completions", "/v1/responses/compact"],
+        "streaming": true,
+        "input_schema": {
+          "type": "object",
+          "required": ["model", "input"],
+          "properties": {
+            "model": { "type": "string" },
+            "input": { "oneOf": [{ "type": "string" }, { "type": "array" }] },
+            "stream": { "type": "boolean" },
+            "instructions": { "type": "string" },
+            "reasoning": { "type": "object" }
+          }
+        },
+        "unsupported_parameters": [
+          "temperature",
+          "top_p",
+          "presence_penalty",
+          "frequency_penalty",
+          "max_output_tokens",
+          "stop",
+          "logprobs",
+          "top_logprobs",
+          "logit_bias",
+          "seed",
+          "prediction",
+          "audio",
+          "modalities",
+          "max_tool_calls",
+          "prompt_cache_breakpoint"
+        ],
+        "transports": ["http", "websocket"],
+        "pricing": {
+          "currency": "USD",
+          "unit": "million_tokens",
+          "input": 8,
+          "output": 40,
+          "reference_rates": {
+            "cache_creation_input_token_cost": 1e-5,
+            "cache_creation_input_token_cost_batches": 5e-6,
+            "cache_creation_input_token_cost_priority": 2e-5,
+            "cache_read_input_token_cost": 4e-7,
+            "cache_read_input_token_cost_priority": 8e-7,
+            "input_cost_per_token": 8e-6,
+            "input_cost_per_token_batches": 4e-6,
+            "input_cost_per_token_priority": 1.6e-5,
+            "long_context_input_token_threshold": 272000,
+            "long_context_input_cost_multiplier": 2,
+            "long_context_output_cost_multiplier": 1.5,
+            "output_cost_per_token": 4e-5,
+            "output_cost_per_token_batches": 2e-5,
+            "output_cost_per_token_priority": 8e-5,
+            "cache_read_input_token_cost_batches": 2e-7
+          }
+        },
+        "input_types": ["text", "image", "audio"]
+      },
+      "account_model": "codex-gpt-6.3-astra"
+    },
+    {
+      "model_id": "codex-gpt-6.2-sol",
+      "display_name": "GPT-6.2 Sol",
+      "task_kind": "text",
+      "aliases": ["gpt-6.2-sol"],
+      "alias_priority": 40,
+      "capabilities": {
+        "format_examples": [
+          "pdf",
+          "txt",
+          "md",
+          "csv",
+          "json",
+          "py",
+          "js",
+          "ts",
+          "png",
+          "jpg",
+          "jpeg",
+          "webp"
+        ],
+        "reasoning": {
+          "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"],
           "default_effort": "low"
         },
         "context_window": 500000,
@@ -290,28 +219,11 @@
           "type": "object",
           "required": ["model", "input"],
           "properties": {
-            "model": {
-              "type": "string"
-            },
-            "input": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array"
-                }
-              ]
-            },
-            "stream": {
-              "type": "boolean"
-            },
-            "instructions": {
-              "type": "string"
-            },
-            "reasoning": {
-              "type": "object"
-            }
+            "model": { "type": "string" },
+            "input": { "oneOf": [{ "type": "string" }, { "type": "array" }] },
+            "stream": { "type": "boolean" },
+            "instructions": { "type": "string" },
+            "reasoning": { "type": "object" }
           }
         },
         "unsupported_parameters": [
@@ -327,14 +239,16 @@
           "seed",
           "prediction",
           "audio",
-          "modalities"
+          "modalities",
+          "max_tool_calls",
+          "prompt_cache_breakpoint"
         ],
         "transports": ["http", "websocket"],
         "pricing": {
           "currency": "USD",
           "unit": "1M tokens",
-          "input": 2.0,
-          "output": 10.0,
+          "input": 2,
+          "output": 10,
           "reference_rates": {
             "cache_creation_input_token_cost": 2.5e-6,
             "cache_creation_input_token_cost_batches": 1.25e-6,
@@ -348,142 +262,25 @@
             "input_cost_per_token_flex": 1e-6,
             "input_cost_per_token_priority": 4e-6,
             "long_context_input_token_threshold": 272000,
-            "long_context_input_cost_multiplier": 2.0,
+            "long_context_input_cost_multiplier": 2,
             "long_context_output_cost_multiplier": 1.5,
             "output_cost_per_token": 1e-5,
             "output_cost_per_token_batches": 5e-6,
             "output_cost_per_token_flex": 5e-6,
             "output_cost_per_token_priority": 2e-5,
             "cache_read_input_token_cost_batches": 5e-8
-          },
-          "cached_input": 0.1,
-          "reference_only": true,
-          "source": "https://developers.openai.com/api/docs/pricing",
-          "status": "reference_only",
-          "note": " 当前账号通道的独立单价未公布，此处为官方其他计费通道参考价。"
-        },
-        "input_types": ["text", "image"]
-      }
-    },
-    {
-      "model_id": "codex-gpt-6.2-astra",
-      "display_name": "GPT-6.2 Astra",
-      "task_kind": "text",
-      "capabilities": {
-        "format_examples": [
-          "pdf",
-          "txt",
-          "md",
-          "csv",
-          "json",
-          "py",
-          "js",
-          "ts",
-          "png",
-          "jpg",
-          "jpeg",
-          "webp"
-        ],
-        "attachment_limits": {
-          "max_files": null,
-          "file_bytes": null,
-          "source": "https://chatgpt.com/backend-api/codex/",
-          "note": "订阅入口未公布单文件大小和数量。"
-        },
-        "reasoning": {
-          "efforts": ["minimal", "low", "medium", "high", "xhigh", "max"],
-          "default_effort": "low"
-        },
-        "context_window": 272000,
-        "max_context_window": 872000,
-        "tool_calling": true,
-        "input_modalities": ["text", "image", "file"],
-        "output_modalities": ["text"],
-        "endpoints": ["/v1/responses", "/v1/chat/completions", "/v1/responses/compact"],
-        "streaming": true,
-        "input_schema": {
-          "type": "object",
-          "required": ["model", "input"],
-          "properties": {
-            "model": {
-              "type": "string"
-            },
-            "input": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array"
-                }
-              ]
-            },
-            "stream": {
-              "type": "boolean"
-            },
-            "instructions": {
-              "type": "string"
-            },
-            "reasoning": {
-              "type": "object"
-            }
           }
         },
-        "unsupported_parameters": [
-          "temperature",
-          "top_p",
-          "presence_penalty",
-          "frequency_penalty",
-          "max_output_tokens",
-          "stop",
-          "logprobs",
-          "top_logprobs",
-          "logit_bias",
-          "seed",
-          "prediction",
-          "audio",
-          "modalities"
-        ],
-        "transports": ["http", "websocket"],
-        "pricing": {
-          "currency": "USD",
-          "unit": "1M tokens",
-          "input": 8,
-          "output": 40,
-          "reference_rates": {
-            "cache_creation_input_token_cost": 1e-5,
-            "cache_creation_input_token_cost_batches": 5e-6,
-            "cache_creation_input_token_cost_flex": 5e-6,
-            "cache_creation_input_token_cost_priority": 2e-5,
-            "cache_read_input_token_cost": 4e-7,
-            "cache_read_input_token_cost_flex": 2e-7,
-            "cache_read_input_token_cost_priority": 8e-7,
-            "input_cost_per_token": 8e-6,
-            "input_cost_per_token_batches": 4e-6,
-            "input_cost_per_token_flex": 4e-6,
-            "input_cost_per_token_priority": 1.6e-5,
-            "long_context_input_token_threshold": 272000,
-            "long_context_input_cost_multiplier": 2.0,
-            "long_context_output_cost_multiplier": 1.5,
-            "output_cost_per_token": 4e-5,
-            "output_cost_per_token_batches": 2e-5,
-            "output_cost_per_token_flex": 2e-5,
-            "output_cost_per_token_priority": 8e-5,
-            "cache_read_input_token_cost_batches": 2e-7
-          },
-          "cached_input": 0.4,
-          "reference_only": true,
-          "source": "https://developers.openai.com/api/docs/pricing",
-          "status": "reference_only",
-          "note": " 当前账号通道的独立单价未公布，此处为官方其他计费通道参考价。"
-        },
         "input_types": ["text", "image"]
-      }
+      },
+      "account_model": "codex-gpt-6.2-sol"
     },
     {
       "model_id": "codex-gpt-6.1-terra",
       "display_name": "GPT-6.1 Terra",
       "task_kind": "text",
+      "aliases": ["gpt-6.1-terra"],
+      "alias_priority": 40,
       "capabilities": {
         "pricing": {
           "reference_only": true,
@@ -510,14 +307,8 @@
           "jpeg",
           "webp"
         ],
-        "attachment_limits": {
-          "max_files": null,
-          "file_bytes": null,
-          "source": "https://chatgpt.com/backend-api/codex/",
-          "note": "订阅入口未公布单文件大小和数量。"
-        },
         "reasoning": {
-          "efforts": ["minimal", "low", "medium", "high", "xhigh", "max"],
+          "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"],
           "default_effort": "low"
         },
         "tool_calling": true,
@@ -529,28 +320,11 @@
           "type": "object",
           "required": ["model", "input"],
           "properties": {
-            "model": {
-              "type": "string"
-            },
-            "input": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array"
-                }
-              ]
-            },
-            "stream": {
-              "type": "boolean"
-            },
-            "instructions": {
-              "type": "string"
-            },
-            "reasoning": {
-              "type": "object"
-            }
+            "model": { "type": "string" },
+            "input": { "oneOf": [{ "type": "string" }, { "type": "array" }] },
+            "stream": { "type": "boolean" },
+            "instructions": { "type": "string" },
+            "reasoning": { "type": "object" }
           }
         },
         "unsupported_parameters": [
@@ -566,16 +340,21 @@
           "seed",
           "prediction",
           "audio",
-          "modalities"
+          "modalities",
+          "max_tool_calls",
+          "prompt_cache_breakpoint"
         ],
         "transports": ["http", "websocket"],
         "input_types": ["text", "image"]
-      }
+      },
+      "account_model": "codex-gpt-6.1-terra"
     },
     {
       "model_id": "codex-gpt-6-luna",
       "display_name": "GPT-6 Luna",
       "task_kind": "text",
+      "aliases": ["gpt-6-luna"],
+      "alias_priority": 40,
       "capabilities": {
         "format_examples": [
           "pdf",
@@ -591,14 +370,8 @@
           "jpeg",
           "webp"
         ],
-        "attachment_limits": {
-          "max_files": null,
-          "file_bytes": null,
-          "source": "https://chatgpt.com/backend-api/codex/",
-          "note": "订阅入口未公布单文件大小和数量。"
-        },
         "reasoning": {
-          "efforts": ["minimal", "low", "medium", "high", "xhigh", "max"],
+          "efforts": ["low", "medium", "high", "xhigh", "max"],
           "default_effort": "medium"
         },
         "tool_calling": true,
@@ -610,28 +383,11 @@
           "type": "object",
           "required": ["model", "input"],
           "properties": {
-            "model": {
-              "type": "string"
-            },
-            "input": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array"
-                }
-              ]
-            },
-            "stream": {
-              "type": "boolean"
-            },
-            "instructions": {
-              "type": "string"
-            },
-            "reasoning": {
-              "type": "object"
-            }
+            "model": { "type": "string" },
+            "input": { "oneOf": [{ "type": "string" }, { "type": "array" }] },
+            "stream": { "type": "boolean" },
+            "instructions": { "type": "string" },
+            "reasoning": { "type": "object" }
           }
         },
         "unsupported_parameters": [
@@ -647,7 +403,9 @@
           "seed",
           "prediction",
           "audio",
-          "modalities"
+          "modalities",
+          "max_tool_calls",
+          "prompt_cache_breakpoint"
         ],
         "transports": ["http", "websocket"],
         "context_window": 1050000,
@@ -670,120 +428,18 @@
             "input_cost_per_token_flex": 5e-8,
             "input_cost_per_token_priority": 2e-7,
             "long_context_input_token_threshold": 272000,
-            "long_context_input_cost_multiplier": 2.0,
+            "long_context_input_cost_multiplier": 2,
             "long_context_output_cost_multiplier": 1.5,
             "output_cost_per_token": 5e-7,
             "output_cost_per_token_batches": 2.5e-7,
             "output_cost_per_token_flex": 2.5e-7,
             "output_cost_per_token_priority": 1e-6,
             "cache_read_input_token_cost_batches": 5e-9
-          },
-          "cached_input": 0.01,
-          "reference_only": true,
-          "source": "https://developers.openai.com/api/docs/pricing",
-          "status": "reference_only",
-          "note": " 当前账号通道的独立单价未公布，此处为官方其他计费通道参考价。"
+          }
         },
         "input_types": ["text", "image"]
-      }
-    },
-    {
-      "model_id": "codex-gpt-live-1",
-      "display_name": "Codex Live 实时语音",
-      "task_kind": "realtime",
-      "capabilities": {
-        "pricing": {
-          "reference_only": true,
-          "source": "https://developers.openai.com/api/docs/pricing",
-          "currency": "USD",
-          "unit": "minute",
-          "rates": {
-            "active": 0.05,
-            "standby": 0.02
-          },
-          "note": "后端代理模型和工具另计。"
-        },
-        "attachment_limits": {
-          "file_bytes": null,
-          "max_files": 0,
-          "source": "插件请求协议",
-          "note": "此入口不接受文件上传；音频流与文件上传分别计。"
-        },
-        "reasoning": {
-          "efforts": []
-        },
-        "input_modalities": ["text", "audio"],
-        "output_modalities": ["text", "audio"],
-        "endpoints": ["/v1/live/sessions", "/v1/live"],
-        "transports": ["webrtc", "websocket_sideband"],
-        "requirements": ["macos-arm64", "official-chatgpt-app-devicecheck"],
-        "input_schema": {
-          "type": "object",
-          "required": ["session", "transport"],
-          "properties": {
-            "session": {
-              "type": "object",
-              "required": ["model"]
-            },
-            "transport": {
-              "type": "object",
-              "required": ["type", "sdp"]
-            }
-          }
-        }
-      }
-    },
-    {
-      "model_id": "codex-gpt-realtime-2.1",
-      "display_name": "Codex 官方实时语音",
-      "task_kind": "realtime",
-      "capabilities": {
-        "pricing": {
-          "reference_only": true,
-          "source": "https://developers.openai.com/api/docs/pricing",
-          "currency": "USD",
-          "unit": "1M audio tokens",
-          "input": 32,
-          "cached_input": 0.4,
-          "output": 64,
-          "rates": {
-            "text_input_per_1M_tokens": 4,
-            "text_cached_input_per_1M_tokens": 0.4,
-            "text_output_per_1M_tokens": 24,
-            "image_input_per_1M_tokens": 5,
-            "image_cached_input_per_1M_tokens": 0.5
-          }
-        },
-        "attachment_limits": {
-          "file_bytes": null,
-          "max_files": 0,
-          "source": "插件请求协议",
-          "note": "此入口不接受文件上传；音频流与文件上传分别计。"
-        },
-        "reasoning": {
-          "efforts": ["minimal", "low", "medium", "high", "xhigh"],
-          "default_effort": "low",
-          "parameter": "session.reasoning.effort"
-        },
-        "input_modalities": ["text", "audio"],
-        "output_modalities": ["text", "audio"],
-        "endpoints": ["/v1/realtime"],
-        "transports": ["websocket"],
-        "streaming": true,
-        "tool_calling": true,
-        "voices": [
-          "alloy",
-          "ash",
-          "ballad",
-          "coral",
-          "echo",
-          "sage",
-          "shimmer",
-          "verse",
-          "marin",
-          "cedar"
-        ]
-      }
+      },
+      "account_model": "codex-gpt-6-luna"
     }
   ],
   "tiers": {
@@ -793,11 +449,11 @@
       "concurrency_limit": 1,
       "daily_limit": 40,
       "total_limit": 0,
-      "cooldown_seconds": 30,
-      "task_interval_seconds": 0,
       "text_concurrency_limit": 0,
       "text_daily_limit": 0,
-      "text_total_limit": 0
+      "text_total_limit": 0,
+      "cooldown_seconds": 30,
+      "task_interval_seconds": 0
     }
   },
   "image_capabilities": {
@@ -809,9 +465,8 @@
     "streaming": true,
     "partial_images": true,
     "compression_formats": ["jpeg", "webp"],
-    "compression_requirements": {
-      "webp": ["ffmpeg"]
-    }
+    "compression_requirements": { "webp": ["ffmpeg"] },
+    "max_reference_images": 16
   },
   "failure_policy": [
     {
@@ -846,6 +501,12 @@
     }
   ],
   "failure_strategy": [
+    {
+      "contains_any": ["account_model_unavailable"],
+      "category": "account_model_unavailable",
+      "retry_action": "failover",
+      "usage_consumed": false
+    },
     {
       "contains_any": [
         "adult_sensual_policy_blocked",
@@ -887,16 +548,10 @@
       "usage_consumed": false
     },
     {
-      "contains_any": ["LOGIN_EXPIRED", "http 401", "http 403", "request_forbidden"],
+      "contains_any": ["LOGIN_EXPIRED", "http 401"],
       "category": "login_expired",
       "retry_action": "failover",
       "account_state": "login_expired",
-      "usage_consumed": false
-    },
-    {
-      "contains_any": ["account_model_unavailable"],
-      "category": "account_model_unavailable",
-      "retry_action": "failover",
       "usage_consumed": false
     },
     {
@@ -947,36 +602,15 @@
     "ignore_contains_any": [],
     "captcha_selectors": []
   },
-  "login_oauth_pkce": {
-    "auth_url": "https://auth.openai.com/oauth/authorize",
-    "token_url": "https://auth.openai.com/oauth/token",
-    "client_id": "app_EMoamEEZ73f0CkXaXp7hrann",
-    "scope": "openid profile email offline_access",
-    "redirect_uri": "http://localhost:1455/auth/callback",
-    "token_script_file": "finish_oauth_login.js",
-    "auth_params": {
-      "prompt": "login",
-      "id_token_add_organizations": "true",
-      "codex_cli_simplified_flow": "true"
-    }
-  },
-  "login_detection": {
-    "method": "plugin_script",
-    "script_file": "finish_oauth_login.js",
-    "script_files": ["auth.js", "finish_oauth_login.js"]
-  },
-  "watermark": {
-    "has_watermark": false,
-    "removal_strategy": "none"
-  },
+  "watermark": { "has_watermark": false, "removal_strategy": "none" },
   "flows": {
     "add_account": {
       "steps": [
         {
           "action": "plugin.run_js",
-          "script_file": "login.js",
-          "timeout_ms": 300000,
-          "save_as": "account"
+          "timeout_ms": 420000,
+          "save_as": "account",
+          "script_files": ["auth.js", "login.js"]
         }
       ]
     },
@@ -984,9 +618,9 @@
       "steps": [
         {
           "action": "plugin.run_js",
-          "script_file": "login.js",
-          "timeout_ms": 300000,
-          "save_as": "account"
+          "timeout_ms": 420000,
+          "save_as": "account",
+          "script_files": ["auth.js", "login.js"]
         }
       ]
     },
@@ -1006,16 +640,6 @@
         }
       ]
     },
-    "check_account": {
-      "steps": [
-        {
-          "action": "plugin.run_js",
-          "script_files": ["auth.js", "check_account.js"],
-          "timeout_ms": 60000,
-          "save_as": "health"
-        }
-      ]
-    },
     "generate_text": {
       "steps": [
         {
@@ -1023,6 +647,16 @@
           "script_files": ["auth.js", "request_input.js", "text_responses.js", "generate_text.js"],
           "timeout_ms": 14400000,
           "save_as": "result"
+        }
+      ]
+    },
+    "check_account": {
+      "steps": [
+        {
+          "action": "plugin.run_js",
+          "script_files": ["auth.js", "check_account.js"],
+          "timeout_ms": 60000,
+          "save_as": "health"
         }
       ]
     },
@@ -1035,15 +669,6 @@
         }
       ]
     },
-    "create_realtime": {
-      "steps": [
-        {
-          "action": "plugin.run_js",
-          "script_files": ["auth.js", "realtime.js"],
-          "timeout_ms": 90000
-        }
-      ]
-    },
     "compact_text": {
       "steps": [
         {
@@ -1052,20 +677,9 @@
           "timeout_ms": 600000
         }
       ]
-    },
-    "connect_realtime": {
-      "steps": [
-        {
-          "action": "plugin.run_js",
-          "script_files": ["auth.js", "connect_realtime.js"],
-          "timeout_ms": 60000
-        }
-      ]
     }
   },
-  "registration": {
-    "enabled": false
-  },
+  "registration": { "enabled": false },
   "generation_settings": {
     "title": "Codex 生成配置",
     "description": "选择图片生成时调用 image_generation 工具的主控文本模型。图片模型仍由请求的 model 指定，已有任务不受影响。",
@@ -1077,47 +691,225 @@
         "default": "gpt-6-luna",
         "hint": "优先选择账号支持的模型。参考 API 价格不代表订阅额度的实际扣减。",
         "options": [
-          {
-            "value": "gpt-6.2-sol",
-            "label": "GPT-6.2 Sol · 输入 $2 / 输出 $10 每百万 Token"
-          },
-          {
-            "value": "gpt-6.2-astra",
-            "label": "GPT-6.2 Astra · 输入 $8 / 输出 $40 每百万 Token"
-          },
-          {
-            "value": "gpt-6.1-terra",
-            "label": "GPT-6.1 Terra"
-          },
-          {
-            "value": "gpt-6-luna",
-            "label": "GPT-6 Luna · 输入 $0.10 / 输出 $0.50 每百万 Token"
-          },
-          {
-            "value": "gpt-6-sol",
-            "label": "GPT-6 Sol · 输入 $2 / 输出 $10 每百万 Token"
-          },
-          {
-            "value": "gpt-6-astra",
-            "label": "GPT-6 Astra"
-          },
-          {
-            "value": "gpt-5.6-luna",
-            "label": "GPT-5.6 Luna"
-          },
-          {
-            "value": "gpt-5.6-sol",
-            "label": "GPT-5.6 Sol"
-          },
-          {
-            "value": "gpt-5.6-terra",
-            "label": "GPT-5.6 Terra"
-          }
+          { "value": "gpt-6.3-astra", "label": "GPT-6.3 Astra · 输入 $8 / 输出 $40 每百万 Token" },
+          { "value": "gpt-6.2-sol", "label": "GPT-6.2 Sol · 输入 $2 / 输出 $10 每百万 Token" },
+          { "value": "gpt-6.1-terra", "label": "GPT-6.1 Terra" },
+          { "value": "gpt-6-luna", "label": "GPT-6 Luna · 输入 $0.10 / 输出 $0.50 每百万 Token" }
         ]
       }
     ],
     "notice": "新模型是否可用取决于当前 Codex 账号授权。默认使用 GPT-6 Luna，可按账号支持情况切换。"
   },
-  "version": "1.5.3",
-  "schema_version": 1
+  "protected_json_files": ["auth.json"],
+  "gateway": {
+    "login_detection": {
+      "method": "plugin_script",
+      "script_file": "finish_oauth_login.js",
+      "script_files": ["auth.js", "finish_oauth_login.js"]
+    },
+    "models": [
+      {
+        "model_id": "codex-gpt-live-1",
+        "display_name": "Codex Live 实时语音",
+        "task_kind": "realtime",
+        "capabilities": {
+          "pricing": {
+            "reference_only": true,
+            "source": "https://developers.openai.com/api/docs/pricing",
+            "currency": "USD",
+            "unit": "minute",
+            "rates": { "active": 0.05, "standby": 0.02 },
+            "note": "后端代理模型和工具另计。"
+          },
+          "attachment_limits": {
+            "file_bytes": null,
+            "max_files": 0,
+            "source": "插件请求协议",
+            "note": "此入口不接受文件上传；音频流与文件上传分别计。"
+          },
+          "reasoning": { "efforts": [] },
+          "input_modalities": ["text", "audio"],
+          "output_modalities": ["text", "audio"],
+          "endpoints": ["/v1/live/sessions", "/v1/live"],
+          "transports": ["webrtc", "websocket_sideband"],
+          "requirements": ["macos-arm64", "official-chatgpt-app-devicecheck"],
+          "input_schema": {
+            "type": "object",
+            "required": ["session", "transport"],
+            "properties": {
+              "session": { "type": "object", "required": ["model"] },
+              "transport": { "type": "object", "required": ["type", "sdp"] }
+            }
+          }
+        }
+      },
+      {
+        "model_id": "codex-gpt-realtime-2.1",
+        "display_name": "Codex 官方实时语音",
+        "task_kind": "realtime",
+        "capabilities": {
+          "pricing": {
+            "reference_only": true,
+            "source": "https://developers.openai.com/api/docs/pricing",
+            "currency": "USD",
+            "unit": "1M audio tokens",
+            "input": 32,
+            "cached_input": 0.4,
+            "output": 64,
+            "rates": {
+              "text_input_per_1M_tokens": 4,
+              "text_cached_input_per_1M_tokens": 0.4,
+              "text_output_per_1M_tokens": 24,
+              "image_input_per_1M_tokens": 5,
+              "image_cached_input_per_1M_tokens": 0.5
+            }
+          },
+          "attachment_limits": {
+            "file_bytes": null,
+            "max_files": 0,
+            "source": "插件请求协议",
+            "note": "此入口不接受文件上传；音频流与文件上传分别计。"
+          },
+          "reasoning": {
+            "efforts": ["minimal", "low", "medium", "high", "xhigh"],
+            "default_effort": "low",
+            "parameter": "session.reasoning.effort"
+          },
+          "input_modalities": ["text", "audio"],
+          "output_modalities": ["text", "audio"],
+          "endpoints": ["/v1/realtime"],
+          "transports": ["websocket"],
+          "streaming": true,
+          "tool_calling": true,
+          "voices": [
+            "alloy",
+            "ash",
+            "ballad",
+            "coral",
+            "echo",
+            "sage",
+            "shimmer",
+            "verse",
+            "marin",
+            "cedar"
+          ]
+        }
+      }
+    ],
+    "flows": {
+      "create_realtime": {
+        "steps": [
+          {
+            "action": "plugin.run_js",
+            "script_files": ["auth.js", "realtime.js"],
+            "timeout_ms": 90000
+          }
+        ]
+      },
+      "connect_realtime": {
+        "steps": [
+          {
+            "action": "plugin.run_js",
+            "script_files": ["auth.js", "connect_realtime.js"],
+            "timeout_ms": 60000
+          }
+        ]
+      }
+    },
+    "model_capabilities": {
+      "codex-gpt-image-2.6-sunburst": {
+        "attachment_limits": {
+          "max_files": null,
+          "file_bytes": null,
+          "source": "https://chatgpt.com/backend-api/codex/",
+          "note": "订阅入口未公布单文件大小和数量。"
+        },
+        "file_extensions": ["png", "jpg", "jpeg", "webp"],
+        "pricing": {
+          "reference_only": true,
+          "source": "https://developers.openai.com/api/docs/pricing",
+          "currency": "USD",
+          "unit": "1M image tokens",
+          "input": 8,
+          "cached_input": 2,
+          "output": 30,
+          "rates": { "text_input_per_1M_tokens": 5, "text_cached_input_per_1M_tokens": 1.25 },
+          "status": "reference_only",
+          "note": " 当前账号通道的独立单价未公布，此处为官方其他计费通道参考价。"
+        }
+      },
+      "codex-gpt-image-2.6-flare": {
+        "attachment_limits": {
+          "max_files": null,
+          "file_bytes": null,
+          "source": "https://chatgpt.com/backend-api/codex/",
+          "note": "订阅入口未公布单文件大小和数量。"
+        },
+        "file_extensions": ["png", "jpg", "jpeg", "webp"],
+        "pricing": {
+          "reference_only": true,
+          "source": "https://developers.openai.com/api/docs/pricing",
+          "currency": "USD",
+          "unit": "1M image tokens",
+          "input": 8,
+          "cached_input": 2,
+          "output": 30,
+          "rates": { "text_input_per_1M_tokens": 5, "text_cached_input_per_1M_tokens": 1.25 },
+          "status": "reference_only",
+          "note": " 当前账号通道的独立单价未公布，此处为官方其他计费通道参考价。"
+        }
+      },
+      "codex-gpt-6.3-astra": {
+        "attachment_limits": {
+          "max_files": null,
+          "file_bytes": null,
+          "source": "https://chatgpt.com/backend-api/codex/",
+          "note": "订阅入口未公布单文件大小和数量。"
+        }
+      },
+      "codex-gpt-6.2-sol": {
+        "attachment_limits": {
+          "max_files": null,
+          "file_bytes": null,
+          "source": "https://chatgpt.com/backend-api/codex/",
+          "note": "订阅入口未公布单文件大小和数量。"
+        }
+      },
+      "codex-gpt-6.1-terra": {
+        "attachment_limits": {
+          "max_files": null,
+          "file_bytes": null,
+          "source": "https://chatgpt.com/backend-api/codex/",
+          "note": "订阅入口未公布单文件大小和数量。"
+        }
+      },
+      "codex-gpt-6-luna": {
+        "attachment_limits": {
+          "max_files": null,
+          "file_bytes": null,
+          "source": "https://chatgpt.com/backend-api/codex/",
+          "note": "订阅入口未公布单文件大小和数量。"
+        }
+      }
+    },
+    "capabilities": {
+      "context_fields": ["account_tier", "oauth", "scripts_dir"],
+      "actions": ["process.run"],
+      "network_hosts": ["api.openai.com"]
+    }
+  },
+  "login_oauth_pkce": {
+    "auth_url": "https://auth.openai.com/oauth/authorize",
+    "token_url": "https://auth.openai.com/oauth/token",
+    "client_id": "app_EMoamEEZ73f0CkXaXp7hrann",
+    "scope": "openid profile email offline_access",
+    "redirect_uri": "http://localhost:1455/auth/callback",
+    "token_script_file": "finish_oauth_login.js",
+    "auth_params": {
+      "prompt": "login",
+      "id_token_add_organizations": "true",
+      "codex_cli_simplified_flow": "true"
+    }
+  },
+  "conversation_modes": ["chat", "work"]
 }

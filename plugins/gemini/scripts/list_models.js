@@ -1,8 +1,7 @@
 function main(ctx) {
   const session = geminiInitialize(apiSessionRead(ctx))
-  const models = geminiCatalog(session)
   return {
-    models: models.map((model) => ({
+    models: geminiCatalog(session).map((model) => ({
       model_id: model.id,
       display_name: model.name,
       task_kind: 'text',

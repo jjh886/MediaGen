@@ -7,6 +7,8 @@ const CODEX_UNSUPPORTED_RESPONSE_FIELDS = [
   'frequency_penalty',
   'max_completion_tokens',
   'max_output_tokens',
+  'max_tool_calls',
+  'prompt_cache_breakpoint',
   'metadata',
   'presence_penalty',
   'prompt_cache_retention',
@@ -27,20 +29,31 @@ function codexNormalizeResponsesRequest(value, platformConfig) {
       ? payload.options
       : {}
   const requestedModel = String(payload.model || '').trim()
-  payload.model = requestedModel || String(platformConfig?.model || CODEX_TEXT_DEFAULT_MODEL).trim()
+  const aliases = ['codex text', 'codex-text', 'codex-responses']
+  payload.model = aliases.includes(requestedModel.toLowerCase())
+    ? String(platformConfig?.model || CODEX_TEXT_DEFAULT_MODEL).trim()
+    : requestedModel || String(platformConfig?.model || CODEX_TEXT_DEFAULT_MODEL).trim()
   payload.model = payload.model.replace(/^codex-/, '')
   if (!codexSupportedTextModel(payload.model)) {
     throw new Error('unsupported_model: Codex 不支持文本模型 ' + payload.model)
   }
+  const astra63 = payload.model === 'gpt-6.3-astra'
+  if (astra63 && payload.reasoning?.mode === 'pro') delete payload.reasoning.mode
+  if (astra63 && payload.reasoning?.experimental?.persistent) {
+    throw new Error('invalid_input: 当前 Codex 插件不支持持续推理，请使用固定思考深度')
+  }
   if (payload.service_tier !== undefined) {
     const tier = String(payload.service_tier).trim().toLowerCase()
     const normalizedTier = tier === 'fast' ? 'priority' : tier
-    if (!['auto', 'default', 'priority', 'flex', 'scale', 'ultrafast'].includes(normalizedTier)) {
+    const tiers = astra63
+      ? codexServiceTiers({ slug: payload.model })
+      : ['auto', 'default', 'priority', 'flex', 'scale', 'ultrafast']
+    if (!tiers.includes(normalizedTier)) {
       throw new Error('invalid_input: Codex 不支持该 service_tier')
     }
     payload.service_tier = normalizedTier
   }
-  payload.input = codexNormalizeResponsesInput(payload.input)
+  payload.input = codexNormalizeResponsesInput(payload.input, payload.model)
   codexPromoteSystemInstructions(payload)
   codexNormalizeFunctionTools(payload)
   codexNormalizeFunctionChoice(payload)
@@ -53,7 +66,7 @@ function codexNormalizeResponsesRequest(value, platformConfig) {
   payload.store = false
   payload.stream = true
   for (const field of CODEX_UNSUPPORTED_RESPONSE_FIELDS) delete payload[field]
-  if (['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6-sol', 'gpt-6-luna'].includes(payload.model)) {
+  if (codexReasoningEffort(payload.reasoning?.effort) !== 'none') {
     delete payload.logprobs
     delete payload.top_logprobs
     if (Array.isArray(payload.include))
@@ -73,37 +86,53 @@ function codexReasoningEffort(value) {
     .toLowerCase()
 }
 
-// 账号目录优先；接口不可用时使用随插件发布的模型能力。
-function codexApplyReasoning(ctx, auth, payload) {
-  const response = host.tryCall('http.request', {
-    method: 'GET',
-    url: 'https://chatgpt.com/backend-api/codex/models?client_version=' + CODEX_UPSTREAM_VERSION,
-    headers: codexUpstreamHeaders(
-      codexAccessToken(auth),
-      codexAccountId(auth),
-      'application/json',
-      ctx
-    ),
-    proxy: 'system',
-    timeout_ms: 15000,
-  })
-  const models = codexHttpSucceeded(response) && response.data.body?.models
-  const model = Array.isArray(models) && models.find((item) => item.slug === payload.model)
-  if (Array.isArray(models) && !model) {
-    throw new Error('account_model_unavailable: 当前 Codex 账号不支持模型 ' + payload.model)
-  }
-  const tiers = model && codexServiceTiers(model, ctx.account?.tier)
-  if (payload.service_tier === 'ultrafast' && tiers && !tiers.includes('ultrafast')) {
+function codexApplyReasoning(ctx, payload) {
+  const capabilities = ctx.model_capabilities
+  let capability = capabilities?.reasoning
+  const tiers =
+    capabilities?.service_tiers ||
+    codexServiceTiers({ slug: payload.model }, ctx.account_tier ?? ctx.account?.tier)
+  if (payload.service_tier === 'ultrafast' && !tiers?.includes('ultrafast')) {
     throw new Error('account_model_unavailable: 当前账号不支持此模型的 ultrafast 档位')
   }
-  const requested = codexReasoningEffort(payload.reasoning?.effort)
-  if (requested && !CODEX_REASONING_EFFORTS.includes(requested)) {
-    throw new Error('invalid_input: {"reason":"unsupported_reasoning_effort"}')
+  if (capability) {
+    capability = {
+      ...capability,
+      efforts: (capability.efforts || []).filter((effort) =>
+        codexSupportedEffort(effort, payload.model)
+      ),
+    }
+    if (!capability.efforts.includes(capability.default_effort)) {
+      capability.default_effort = undefined
+    }
   }
-  const effort =
-    requested ||
-    (model?.default_reasoning_level ?? ctx.model_capabilities?.reasoning?.default_effort)
-  if (CODEX_REASONING_EFFORTS.includes(effort)) payload.reasoning = { ...payload.reasoning, effort }
+  const requireEffort = (effort) => {
+    if (!effort || capability?.efforts?.includes(effort)) return
+    const category = codexSupportedEffort(effort, payload.model)
+      ? 'account_model_unavailable'
+      : 'invalid_input'
+    throw new Error(category + ': ' + payload.model + ' 不支持思考深度 ' + effort)
+  }
+  for (const item of payload.input || []) {
+    const parts = item.type === 'function_call_output' ? item.output : item.content
+    for (const part of Array.isArray(parts) ? parts : []) {
+      const kind =
+        part?.type === 'input_audio' ? 'audio' : part?.type === 'input_image' ? 'image' : ''
+      if (!kind) continue
+      if (kind === 'audio' && payload.model !== 'gpt-6.3-astra')
+        throw new Error('invalid_input: 所选模型不支持音频输入')
+      if (Array.isArray(capabilities?.input_types) && !capabilities.input_types.includes(kind))
+        throw new Error('account_model_unavailable: 当前账号未开放所选输入类型')
+    }
+    if (item.type !== 'configuration_update') continue
+    if (item.reasoning?.experimental?.persistent)
+      throw new Error('invalid_input: 当前不支持持续推理更新')
+    requireEffort(codexReasoningEffort(item.reasoning?.effort))
+  }
+  const requested = codexReasoningEffort(payload.reasoning?.effort)
+  requireEffort(requested)
+  const effort = requested || capability?.default_effort
+  if (effort) payload.reasoning = { ...payload.reasoning, effort }
   else if (payload.reasoning) delete payload.reasoning.effort
   codexEnsureReasoningEncryptedContent(payload)
 }
@@ -133,6 +162,7 @@ function codexExecuteResponses(auth, payload, ctx) {
   let completed = null
   const completedItems = new Map()
   let terminalError = ''
+  let terminalCode = ''
   let streamedText = ''
   let outputStarted = false
   let rejectedBeforeOutput = false
@@ -156,15 +186,17 @@ function codexExecuteResponses(auth, payload, ctx) {
         event.response.model = 'codex-' + event.response.model.replace(/^codex-/, '')
       if (type === 'response.failed' || type === 'error') {
         const error = event.response?.error || event.error || event
+        terminalCode = String(error.code || error.type || '')
         terminalError = codexResponsesHttpError({ body: error })
         rejectedBeforeOutput =
           !outputStarted &&
           [
+            'model_not_found',
+            'model_access_denied',
             'insufficient_quota',
             'usage_limit_reached',
             'rate_limit_exceeded',
             'server_is_overloaded',
-            'model_not_found',
           ].includes(error.code || error.type)
         // 统一由协议层发送终态，否则客户端可能先收到失败，随后又收到切换账号后的响应。
         return null
@@ -227,11 +259,17 @@ function codexExecuteResponses(auth, payload, ctx) {
       terminalError
     )
   if (contextRejected) terminalError = 'invalid_input: context_length_exceeded: ' + terminalError
+  const payloadRejected =
+    status === 413 ||
+    (status === 200 &&
+      /^(request_too_large|request_body_too_large|payload_too_large)$/i.test(terminalCode))
+  if (payloadRejected && !terminalError.startsWith('request_body_too_large:'))
+    terminalError = 'request_body_too_large: ' + terminalError
   return {
     response: completed,
     error: terminalError,
     status,
-    contextRejected,
+    inputRejected: contextRejected || payloadRejected,
     rejectedBeforeOutput,
     outputStarted,
   }
@@ -264,10 +302,12 @@ function codexResponsesHttpError(result) {
   const status = Number(result?.status || 0)
   const code = error?.code || (error?.type !== 'error' && error?.type)
   const message = [code, detail].filter(Boolean).join(': ') || 'Codex Responses 请求失败'
-  if (code === 'model_not_found') return 'account_model_unavailable: ' + message
-  if (code === 'invalid_value' && error.param === 'reasoning.effort') {
+  if (code === 'model_not_found' || code === 'model_access_denied')
+    return 'account_model_unavailable: 当前账号未开放所选模型'
+  if (code === 'invalid_value' && error.param === 'reasoning.effort')
     return 'invalid_input: {"reason":"unsupported_reasoning_effort"}'
-  }
+  if (typeof detail === 'string' && /^No tool output found for function call\b/i.test(detail))
+    return 'invalid_input: {"reason":"missing_tool_output"}'
   const cooldownSeconds = codexResponsesCooldownSeconds({
     body: error,
     body_text: typeof body === 'object' && body !== null ? '' : result?.body_text,
@@ -285,9 +325,6 @@ function codexResponsesHttpError(result) {
     return (
       'rate_limit_exceeded: ' + (status ? 'HTTP ' + status + ': ' : '') + message + cooldownSuffix
     )
-  }
-  if (typeof detail === 'string' && /^No tool output found for function call\b/i.test(detail)) {
-    return 'invalid_input: ' + JSON.stringify({ reason: 'missing_tool_output' })
   }
   const prefix = status === 400 || status === 422 ? 'invalid_input: ' : ''
   return prefix + (status ? 'HTTP ' + status + ': ' : '') + message

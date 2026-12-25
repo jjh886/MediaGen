@@ -6,13 +6,8 @@
   "login_url": "https://auth.x.ai/",
   "workspace_url": "https://grok.com/",
   "protected_json_files": ["auth.json", "login.json"],
-  "login_prepare": {
-    "script_files": ["auth.js", "start_login.js"]
-  },
-  "login_detection": {
-    "method": "plugin_script",
-    "script_file": "finish_login.js"
-  },
+  "login_prepare": { "script_files": ["auth.js", "start_login.js"] },
+  "login_detection": { "method": "plugin_script", "script_file": "finish_login.js" },
   "models": [
     {
       "model_id": "grok-4.7",
@@ -60,46 +55,19 @@
           "presence_penalty",
           "logprobs"
         ],
-        "reasoning": {
-          "efforts": ["low", "medium", "high", "xhigh"],
-          "default_effort": "high"
-        },
+        "reasoning": { "efforts": ["low", "medium", "high", "xhigh"], "default_effort": "high" },
         "input_schema": {
           "type": "object",
           "required": ["model", "input"],
           "properties": {
-            "model": {
-              "type": "string"
-            },
-            "input": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array"
-                }
-              ]
-            },
-            "stream": {
-              "type": "boolean"
-            },
-            "instructions": {
-              "type": "string"
-            },
-            "tools": {
-              "type": "array"
-            },
-            "reasoning": {
-              "type": "object"
-            },
-            "text": {
-              "type": "object"
-            },
-            "max_output_tokens": {
-              "type": "integer",
-              "minimum": 1
-            }
+            "model": { "type": "string" },
+            "input": { "oneOf": [{ "type": "string" }, { "type": "array" }] },
+            "stream": { "type": "boolean" },
+            "instructions": { "type": "string" },
+            "tools": { "type": "array" },
+            "reasoning": { "type": "object" },
+            "text": { "type": "object" },
+            "max_output_tokens": { "type": "integer", "minimum": 1 }
           }
         },
         "context_window": 500000,
@@ -117,12 +85,7 @@
           "source": "https://docs.x.ai/developers/migration/imagine-image-quality-nov-2",
           "currency": "USD",
           "unit": "image",
-          "rates": {
-            "input_per_image": 0.01,
-            "low_1K": 0.04,
-            "low_1.5K": 0.05,
-            "low_2K": 0.06
-          }
+          "rates": { "input_per_image": 0.01, "low_1K": 0.04, "low_1.5K": 0.05, "low_2K": 0.06 }
         },
         "attachment_limits": {
           "max_files": 5,
@@ -131,9 +94,7 @@
           "max_reference_images": 5
         },
         "format_examples": ["png", "jpg", "jpeg"],
-        "reasoning": {
-          "efforts": []
-        },
+        "reasoning": { "efforts": [] },
         "input_modalities": ["text", "image"],
         "output_modalities": ["image"],
         "endpoints": ["/v1/images/generations", "/v1/images/edits"],
@@ -168,17 +129,13 @@
           "max_reference_images": 5
         },
         "format_examples": ["png", "jpg", "jpeg"],
-        "reasoning": {
-          "efforts": []
-        },
+        "reasoning": { "efforts": [] },
         "input_modalities": ["text", "image"],
         "output_modalities": ["image"],
         "endpoints": ["/v1/images/generations", "/v1/images/edits"],
         "streaming": true,
         "response_formats": ["png", "jpeg", "webp"],
-        "parameter_values": {
-          "quality": ["auto", "low", "medium"]
-        }
+        "parameter_values": { "quality": ["auto", "low", "medium"] }
       }
     },
     {
@@ -205,9 +162,7 @@
           "max_reference_images": 14
         },
         "format_examples": ["png", "jpg", "jpeg"],
-        "reasoning": {
-          "efforts": []
-        },
+        "reasoning": { "efforts": [] },
         "input_modalities": ["text", "image"],
         "output_modalities": ["video"],
         "endpoints": ["/v1/videos", "/v1/videos/{video_id}", "/v1/videos/{video_id}/content"]
@@ -231,43 +186,24 @@
           "source": "插件请求协议",
           "note": "此入口不接受文件上传；音频流与文件上传分别计。"
         },
-        "reasoning": {
-          "efforts": []
-        },
+        "reasoning": { "efforts": [] },
         "input_modalities": ["text"],
         "output_modalities": ["audio"],
         "endpoints": ["/v1/audio/speech"],
         "streaming": false,
         "response_formats": ["mp3", "wav", "pcm", "flac", "aac", "opus"],
-        "speed": {
-          "minimum": 0.7,
-          "maximum": 1.5
-        },
+        "speed": { "minimum": 0.7, "maximum": 1.5 },
         "unsupported_parameters": ["instructions"],
         "input_schema": {
           "type": "object",
           "required": ["model", "input", "voice"],
           "properties": {
-            "model": {
-              "type": "string"
-            },
-            "input": {
-              "type": "string"
-            },
-            "voice": {
-              "type": "string"
-            },
-            "response_format": {
-              "enum": ["mp3", "wav", "pcm", "flac", "aac", "opus"]
-            },
-            "speed": {
-              "type": "number",
-              "minimum": 0.7,
-              "maximum": 1.5
-            },
-            "stream_format": {
-              "enum": ["audio"]
-            }
+            "model": { "type": "string" },
+            "input": { "type": "string" },
+            "voice": { "type": "string" },
+            "response_format": { "enum": ["mp3", "wav", "pcm", "flac", "aac", "opus"] },
+            "speed": { "type": "number", "minimum": 0.7, "maximum": 1.5 },
+            "stream_format": { "enum": ["audio"] }
           }
         }
       }
@@ -302,9 +238,7 @@
           "mkv",
           "webm"
         ],
-        "reasoning": {
-          "efforts": []
-        },
+        "reasoning": { "efforts": [] },
         "input_modalities": ["audio"],
         "output_modalities": ["text"],
         "endpoints": ["/v1/audio/transcriptions"],
@@ -321,19 +255,10 @@
           "type": "object",
           "required": ["model", "file"],
           "properties": {
-            "model": {
-              "type": "string"
-            },
-            "file": {
-              "type": "string",
-              "format": "binary"
-            },
-            "language": {
-              "type": "string"
-            },
-            "response_format": {
-              "enum": ["json", "text"]
-            }
+            "model": { "type": "string" },
+            "file": { "type": "string", "format": "binary" },
+            "language": { "type": "string" },
+            "response_format": { "enum": ["json", "text"] }
           }
         },
         "attachment_transport": "workspace"
@@ -349,9 +274,7 @@
           "source": "https://docs.x.ai/developers/pricing",
           "currency": "USD",
           "unit": "minute",
-          "rates": {
-            "session": 0.08
-          },
+          "rates": { "session": 0.08 },
           "note": "语音会话基础费，其他输入或工具可另计。"
         },
         "attachment_limits": {
@@ -376,27 +299,15 @@
           "type": "object",
           "required": ["model"],
           "properties": {
-            "model": {
-              "type": "string"
-            },
+            "model": { "type": "string" },
             "session": {
               "type": "object",
               "properties": {
-                "type": {
-                  "const": "realtime"
-                },
-                "instructions": {
-                  "type": "string"
-                },
-                "audio": {
-                  "type": "object"
-                },
-                "tools": {
-                  "type": "array"
-                },
-                "output_modalities": {
-                  "type": "array"
-                }
+                "type": { "const": "realtime" },
+                "instructions": { "type": "string" },
+                "audio": { "type": "object" },
+                "tools": { "type": "array" },
+                "output_modalities": { "type": "array" }
               }
             }
           }
@@ -428,9 +339,7 @@
     "streaming": true,
     "partial_images": false,
     "compression_formats": ["jpeg", "webp"],
-    "compression_requirements": {
-      "webp": ["ffmpeg"]
-    },
+    "compression_requirements": { "webp": ["ffmpeg"] },
     "exact_size_method": "resize_to_fill",
     "parameter_values": {
       "quality": ["auto"],
@@ -525,9 +434,7 @@
       ]
     }
   },
-  "registration": {
-    "enabled": false
-  },
+  "registration": { "enabled": false },
   "failure_strategy": [
     {
       "contains_any": ["insufficient_quota"],
@@ -569,5 +476,41 @@
       "usage_consumed": false
     }
   ],
-  "version": "1.0.4"
+  "version": "1.0.5",
+  "schema_version": 1,
+  "capabilities": {
+    "actions": [
+      "audio.transcode",
+      "crypto.base64url_decode_utf8",
+      "crypto.random_uuid",
+      "crypto.sha256_hex",
+      "file.read_json",
+      "file.write_json",
+      "http.request",
+      "http.sse_request",
+      "lock.acquire",
+      "lock.release"
+    ],
+    "network_hosts": ["grok.com", "x.ai"],
+    "context_fields": [
+      "background",
+      "generation_options",
+      "image_aspect_ratio",
+      "mask_image_dataurl",
+      "max_images",
+      "model_capabilities",
+      "model_id",
+      "profile_dir",
+      "prompt",
+      "quality",
+      "ref_image_dataurls",
+      "refresh_quota",
+      "request",
+      "request_id",
+      "seconds",
+      "size",
+      "task_id",
+      "video_aspect_ratio"
+    ]
+  }
 }

@@ -91,23 +91,6 @@ function chatgptApiTryOpenTextUpdates(auth) {
   }
 }
 
-function chatgptApiParseTextEvents(events) {
-  const state = {
-    conversation_id: '',
-    message_id: '',
-    role: '',
-    channel: '',
-    text: '',
-    final_text: '',
-    finished: false,
-  }
-  for (const event of Array.isArray(events) ? events : []) chatgptApiApplyTextEvent(state, event)
-  return {
-    conversation_id: state.conversation_id,
-    output_text: String(state.finished && chatgptApiIsFinalText(state) ? state.text : '').trim(),
-  }
-}
-
 function chatgptApiApplyTextEvent(state, event) {
   if (!event || typeof event !== 'object') return
   state.conversation_id =

@@ -1,4 +1,6 @@
 function main(ctx) {
+  if (ctx.audio_output_transport !== 'base64' && !ctx.workspace_dir)
+    throw new Error('invalid_input: 缺少原生音频任务目录。')
   const request = ctx.request
   if (!request || typeof request !== 'object' || Array.isArray(request))
     throw new Error('invalid_input: 语音请求必须是对象')
@@ -23,5 +25,20 @@ function main(ctx) {
     result.mime_type = converted.mime_type
     result.format = format
   }
-  return { success: true, ...result }
+  if (ctx.audio_output_transport === 'base64') return { success: true, ...result }
+  const { audio_base64, ...metadata } = result
+  const saved = host.call('file.write_base64', {
+    path: ctx.workspace_dir + '/speech-source.' + result.format,
+    base64: audio_base64,
+  })
+  if (!saved?.path || !saved.size) throw new Error('audio_save_failed: 原生音频文件未保存。')
+  return {
+    success: true,
+    status: 'done',
+    source: 'chatgpt-api',
+    ...metadata,
+    audio_path: saved.path,
+    size: saved.size,
+    sha256: saved.sha256,
+  }
 }

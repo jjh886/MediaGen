@@ -78,10 +78,8 @@
     "ignore_contains_any": [],
     "captcha_selectors": []
   },
-  "registration": {
-    "enabled": false
-  },
-  "version": "1.1.3",
+  "registration": { "enabled": false },
+  "version": "1.2.0",
   "platform_id": "deepseek-api",
   "display_name": "DeepSeek",
   "sort_order": 60,
@@ -90,14 +88,14 @@
   "capabilities": {
     "actions": [
       "browser.run_script",
+      "crypto.base64_encode_utf8",
+      "crypto.wasm_execute",
       "file.read_json",
-      "file.write_json",
       "file.write_base64",
+      "file.write_json",
       "http.request",
       "http.sse_request",
-      "time.sleep",
-      "crypto.wasm_execute",
-      "crypto.base64_encode_utf8"
+      "time.sleep"
     ],
     "network_hosts": ["deepseek.com"],
     "context_fields": [
@@ -117,7 +115,13 @@
       "ref_video_locals",
       "ref_audio_locals",
       "video_duration",
-      "max_images"
+      "max_images",
+      "browser_os",
+      "browser_version",
+      "account",
+      "task_id",
+      "request_id",
+      "task_kind"
     ]
   },
   "models": [
@@ -125,6 +129,7 @@
       "model_id": "deepseek-api-text",
       "display_name": "DeepSeek 文本",
       "task_kind": "text",
+      "aliases": ["deepseek-text"],
       "capabilities": {
         "pricing": {
           "status": "unavailable",
@@ -138,12 +143,122 @@
           "source": "https://chat.deepseek.com/",
           "note": "网页上传按钮标明最多 20 个文件，每个 100 MB。"
         },
-        "reasoning": {
-          "efforts": ["none", "standard"],
-          "default_effort": "standard"
-        },
+        "reasoning": { "efforts": ["none", "standard"], "default_effort": "standard" },
         "tool_calling": true,
         "input_types": ["text", "image", "file"],
+        "file_extensions": [
+          "pdf",
+          "txt",
+          "md",
+          "csv",
+          "json",
+          "doc",
+          "docx",
+          "xls",
+          "xlsx",
+          "ppt",
+          "pptx",
+          "py",
+          "js",
+          "jsx",
+          "ts",
+          "tsx",
+          "go",
+          "rs",
+          "java",
+          "c",
+          "cpp",
+          "h",
+          "cs",
+          "php",
+          "rb",
+          "sh",
+          "sql",
+          "html",
+          "css",
+          "xml",
+          "yaml",
+          "yml",
+          "toml",
+          "log"
+        ],
+        "input_modalities": ["text", "image", "file"],
+        "output_modalities": ["text"],
+        "streaming": true,
+        "attachment_transport": "workspace"
+      }
+    }
+  ],
+  "tiers": {
+    "free": {
+      "display_name": "默认用户",
+      "is_default": true,
+      "concurrency_limit": 1,
+      "daily_limit": 0,
+      "total_limit": 0,
+      "text_concurrency_limit": 3,
+      "text_daily_limit": 0,
+      "text_total_limit": 0,
+      "cooldown_seconds": 30,
+      "task_interval_seconds": 3
+    }
+  },
+  "login_detection": {
+    "method": "js_script",
+    "script_file": "check_login.js",
+    "await_promise": true
+  },
+  "login_credential_capture": {
+    "script_files": ["@shared/api_login_fingerprint.js", "capture_auth.js"],
+    "await_promise": true,
+    "file_name": "auth.json",
+    "cookie_urls": ["https://chat.deepseek.com/"]
+  },
+  "flows": {
+    "generate_text": {
+      "steps": [
+        {
+          "action": "plugin.run_js",
+          "script_files": [
+            "@shared/api_session.js",
+            "@shared/api_text_attachments.js",
+            "@shared/api_text_responses.js",
+            "@shared/api_text_media.js",
+            "auth.js",
+            "lifecycle.js",
+            "pow.js",
+            "attachments.js",
+            "stream.js",
+            "generate_text.js"
+          ],
+          "timeout_ms": 14400000,
+          "save_as": "result"
+        }
+      ]
+    },
+    "check_account": {
+      "steps": [
+        {
+          "action": "plugin.run_js",
+          "script_files": [
+            "@shared/api_session.js",
+            "@shared/api_text_attachments.js",
+            "@shared/api_text_responses.js",
+            "auth.js",
+            "check_account.js"
+          ],
+          "timeout_ms": 60000,
+          "save_as": "health"
+        }
+      ]
+    }
+  },
+  "watermark": { "has_watermark": false, "removal_strategy": "none" },
+  "task_recovery": { "media_types": ["text"], "checkpoint_field": "conversation_id" },
+  "protected_json_files": ["auth.json", "verification.json"],
+  "gateway": {
+    "model_capabilities": {
+      "deepseek-api-text": {
         "file_extensions": [
           "1in",
           "1m",
@@ -1122,85 +1237,9 @@
           "zone",
           "zpl",
           "zsh"
-        ],
-        "input_modalities": ["text", "image", "file"],
-        "output_modalities": ["text"],
-        "streaming": true,
-        "attachment_transport": "workspace"
+        ]
       }
     }
-  ],
-  "tiers": {
-    "free": {
-      "display_name": "默认用户",
-      "is_default": true,
-      "concurrency_limit": 1,
-      "daily_limit": 0,
-      "total_limit": 0,
-      "text_concurrency_limit": 3,
-      "text_daily_limit": 0,
-      "text_total_limit": 0,
-      "cooldown_seconds": 30,
-      "task_interval_seconds": 3
-    }
   },
-  "login_detection": {
-    "method": "js_script",
-    "script_file": "check_login.js",
-    "await_promise": true
-  },
-  "login_credential_capture": {
-    "script_files": ["@shared/api_login_fingerprint.js", "capture_auth.js"],
-    "await_promise": true,
-    "file_name": "auth.json",
-    "cookie_urls": ["https://chat.deepseek.com/"]
-  },
-  "flows": {
-    "generate_text": {
-      "steps": [
-        {
-          "action": "plugin.run_js",
-          "script_files": [
-            "@shared/api_session.js",
-            "@shared/api_text_attachments.js",
-            "@shared/api_text_responses.js",
-            "@shared/api_text_media.js",
-            "auth.js",
-            "lifecycle.js",
-            "pow.js",
-            "attachments.js",
-            "stream.js",
-            "generate_text.js"
-          ],
-          "timeout_ms": 14400000,
-          "save_as": "result"
-        }
-      ]
-    },
-    "check_account": {
-      "steps": [
-        {
-          "action": "plugin.run_js",
-          "script_files": [
-            "@shared/api_session.js",
-            "@shared/api_text_attachments.js",
-            "@shared/api_text_responses.js",
-            "auth.js",
-            "check_account.js"
-          ],
-          "timeout_ms": 60000,
-          "save_as": "health"
-        }
-      ]
-    }
-  },
-  "watermark": {
-    "has_watermark": false,
-    "removal_strategy": "none"
-  },
-  "task_recovery": {
-    "media_types": ["text"],
-    "checkpoint_field": "conversation_id"
-  },
-  "protected_json_files": ["auth.json", "verification.json"]
+  "conversation_modes": ["chat"]
 }

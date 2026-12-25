@@ -10,7 +10,7 @@ export const textDocs: ApiExample[] = [
     notes: [
       'refresh=true：主动刷新账号模型目录；account_id：仅查询有访问权限的账号。',
       'ChatGPT 对话模型为 chatgpt-gpt-6（GPT-6）和 chatgpt-gpt-6.2（GPT-6.2）。即时、中、高、极高、Pro 分别使用 none、standard、extended、max、pro，GPT-6.2 提供前四档，Pro 档使用 GPT-6；以账号目录实际提供的档位为准。',
-      'Codex 文本模型的思考深度统一支持 minimal、low、medium、high、xhigh、max。默认档位见模型目录。',
+      'Codex 支持 GPT-6.3 Astra、6.2 Sol、6.1 Terra 和 6 Luna。Astra 可接收图片和音频，固定思考深度为 low、medium、high、xhigh、max。各账号可用档位以模型目录为准。',
       'Codex 图片型号：codex-gpt-image-2.6-flare、codex-gpt-image-2.6-sunburst。目录中的 pricing 为源插件参考价格，不表示实际账单。',
     ],
     response: {

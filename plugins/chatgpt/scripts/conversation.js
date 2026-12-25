@@ -395,28 +395,21 @@ function chatgptApiResolveReasoning(model, requested, models, fallback) {
   return effort || capability?.default_effort || undefined
 }
 
-function chatgptApiTextReasoning(auth, request, modelCatalog) {
+function chatgptApiTextReasoning(request, routes) {
   const family = CHATGPT_CHAT_MODELS.find((item) => item.id === request.model)
   if (!family) throw new Error('unsupported_model: ChatGPT 不支持此对话模型')
-  const catalog =
-    modelCatalog ||
-    chatgptApiRequireOk(
-      chatgptApiRequest(auth, 'GET', CHATGPT_MODELS_PATH, {
-        target_path: '/backend-api/models',
-        target_route: '/backend-api/models',
-        timeout_ms: 15000,
-      }),
-      '读取 ChatGPT 模型目录'
-    ).body
-  if (!Array.isArray(catalog?.models)) throw new Error('invalid_response: ChatGPT 模型目录无效')
-  const routes = chatgptApiPickerOptions(catalog, family)
   const effort = request.reasoning.effort
-  const route = effort
-    ? routes.get(effort)
-    : routes.get('standard') ||
-      (!Array.isArray(catalog.versions) && catalog.models.some((m) => m?.slug === family.base)
-        ? { model: family.base }
-        : routes.values().next().value)
+  // 老账号首次升级尚无已同步的路由，使用插件声明的标准请求，由生成接口返回实际权限。
+  let route
+  if (routes) {
+    route = routes[family.id]?.[effort || 'default']
+  } else if (!effort) {
+    route = { model: family.base }
+  } else if (effort === 'none' || effort === 'pro') {
+    route = { model: family.base + (effort === 'none' ? '-instant' : '-pro') }
+  } else if (['standard', 'extended', 'max'].includes(effort)) {
+    route = { model: family.base + '-thinking', thinking_effort: effort }
+  }
   if (!route) throw new Error('account_model_unavailable: 当前账号未提供所选网页模型或思考档位')
   request.model = route.model
   request.reasoning.effort = route.thinking_effort
@@ -425,7 +418,7 @@ function chatgptApiTextReasoning(auth, request, modelCatalog) {
 // 一个型号入口包含即时与思考模式；网页请求 ID 的区别只在插件内处理。
 function chatgptApiModelFamily(model) {
   const families = {
-    'gpt-5-6': { instant: 'gpt-5-6-instant', thinking: 'gpt-5-6-thinking' },
+    'gpt-6-2': { instant: 'gpt-6-2-instant', thinking: 'gpt-6-2-thinking' },
     'gpt-5-6-mini': { instant: 'gpt-5-6-mini', thinking: 'gpt-5-6-t-mini', fixed: true },
   }
   return families[model]

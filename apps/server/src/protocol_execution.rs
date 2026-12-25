@@ -35,6 +35,9 @@ pub(crate) async fn run_plugin(
         crate::server_plugin_host::recovery_workspace(&account.profile_dir, request_id)?
     };
     context["workspace_dir"] = json!(workspace);
+    if flow_name == "generate_audio" {
+        context["audio_output_transport"] = json!("base64");
+    }
     let replay_events = events.clone();
     let host = ServerPluginHost::new_for_account(account)
         .with_storage(

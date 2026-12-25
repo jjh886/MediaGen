@@ -49,6 +49,8 @@ function main(ctx) {
       throw new Error('temporary_unavailable: 旧会话最后回复编号无法确认')
     continued.parent_message_id = answers[0].message_id
   }
+  if (continued && continued.parent_message_id <= 0)
+    throw new Error('invalid_input: DeepSeek 会话缺少有效的回复编号')
   if (continued) request = apiTextSessionRequest(request)
   const resume = Boolean(saved.response_message_id)
   if (saved.reset_session && request.session) delete saved.attachment_file_ids

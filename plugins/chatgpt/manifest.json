@@ -1,39 +1,72 @@
 {
-  "protected_json_files": ["auth.json"],
+  "schema_version": 1,
+  "version": "2.2.0",
   "platform_id": "chatgpt",
   "display_name": "ChatGPT",
   "sort_order": 15,
   "adapter_mode": "api",
   "login_url": "https://chatgpt.com/",
   "workspace_url": "https://chatgpt.com/",
+  "capabilities": {
+    "actions": [
+      "audio.transcode",
+      "browser.run_script",
+      "crypto.base64_decode_latin1",
+      "crypto.base64_encode_latin1",
+      "crypto.base64_encode_utf8",
+      "crypto.base64url_decode_utf8",
+      "file.inspect_image",
+      "file.read_base64",
+      "file.read_json",
+      "file.write_base64",
+      "file.write_json",
+      "http.request",
+      "http.sse_request",
+      "http.websocket_close",
+      "http.websocket_open",
+      "http.websocket_receive",
+      "http.websocket_send",
+      "lock.acquire",
+      "lock.release",
+      "time.sleep"
+    ],
+    "network_hosts": ["chatgpt.com", "oaiusercontent.com", "blob.core.windows.net"],
+    "context_fields": [
+      "fixed_video_analysis",
+      "image_aspect_ratio",
+      "max_images",
+      "platform_config",
+      "profile_dir",
+      "workspace_dir",
+      "prompt",
+      "request",
+      "ref_image_dataurls",
+      "ref_image_locals",
+      "model_id",
+      "model_capabilities",
+      "reasoning_effort",
+      "browser_os",
+      "browser_version",
+      "account",
+      "task_id",
+      "request_id",
+      "task_kind"
+    ]
+  },
   "models": [
     {
       "model_id": "chatgpt-image",
-      "capabilities": {
-        "reasoning": {
-          "efforts": []
-        },
-        "input_modalities": ["text", "image"],
-        "file_extensions": ["png", "jpg", "jpeg", "webp", "gif"],
-        "attachment_limits": {
-          "max_files": null,
-          "file_bytes": 20971520,
-          "source": "https://help.openai.com/en/articles/8555545-uploading-files-and-audio-to-chatgpt",
-          "note": "图片工具单次参考图数量未核实。"
-        },
-        "pricing": {
-          "status": "unavailable",
-          "reference_only": true,
-          "source": "https://chatgpt.com/pricing/",
-          "note": "网页订阅功能，未查到该路由独立单价。"
-        }
-      },
       "display_name": "ChatGPT 生图",
-      "task_kind": "image"
+      "task_kind": "image",
+      "capabilities": {
+        "reasoning": { "efforts": [] },
+        "input_modalities": ["text", "image"],
+        "input_types": ["text", "image"]
+      }
     },
     {
-      "model_id": "chatgpt-gpt-6.2",
-      "display_name": "GPT-6.2",
+      "model_id": "chatgpt-gpt-6",
+      "display_name": "GPT-6",
       "task_kind": "text",
       "capabilities": {
         "pricing": {
@@ -43,7 +76,7 @@
           "note": "网页订阅功能，未查到该路由独立单价。"
         },
         "reasoning": {
-          "efforts": ["none", "standard", "extended", "max"],
+          "efforts": ["none", "standard", "extended", "max", "pro"],
           "default_effort": "standard"
         },
         "tool_calling": false,
@@ -55,56 +88,14 @@
           "type": "object",
           "required": ["model", "input"],
           "properties": {
-            "model": {
-              "type": "string"
-            },
-            "input": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array"
-                }
-              ]
-            },
-            "stream": {
-              "type": "boolean"
-            },
-            "instructions": {
-              "type": "string"
-            },
-            "reasoning": {
-              "type": "object"
-            }
+            "model": { "type": "string" },
+            "input": { "oneOf": [{ "type": "string" }, { "type": "array" }] },
+            "stream": { "type": "boolean" },
+            "instructions": { "type": "string" },
+            "reasoning": { "type": "object" }
           }
         },
-        "unsupported_parameters": [
-          "temperature",
-          "top_p",
-          "presence_penalty",
-          "frequency_penalty",
-          "max_output_tokens",
-          "stop",
-          "logprobs",
-          "top_logprobs",
-          "logit_bias",
-          "seed",
-          "prediction",
-          "audio",
-          "modalities",
-          "text",
-          "prompt",
-          "conversation",
-          "context_management",
-          "prompt_cache_key",
-          "prompt_cache_retention",
-          "max_tool_calls",
-          "include",
-          "service_tier",
-          "truncation",
-          "safety_identifier"
-        ],
+        "unsupported_parameters": ["max_output_tokens"],
         "image_sources": ["data_url", "file_id"],
         "input_types": ["text", "image", "video", "audio", "file"],
         "file_extensions": [
@@ -162,8 +153,8 @@
       }
     },
     {
-      "model_id": "chatgpt-gpt-6",
-      "display_name": "GPT-6",
+      "model_id": "chatgpt-gpt-6.2",
+      "display_name": "GPT-6.2",
       "task_kind": "text",
       "capabilities": {
         "pricing": {
@@ -173,7 +164,7 @@
           "note": "网页订阅功能，未查到该路由独立单价。"
         },
         "reasoning": {
-          "efforts": ["none", "standard", "extended", "max", "pro"],
+          "efforts": ["none", "standard", "extended", "max"],
           "default_effort": "standard"
         },
         "tool_calling": false,
@@ -185,28 +176,11 @@
           "type": "object",
           "required": ["model", "input"],
           "properties": {
-            "model": {
-              "type": "string"
-            },
-            "input": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array"
-                }
-              ]
-            },
-            "stream": {
-              "type": "boolean"
-            },
-            "instructions": {
-              "type": "string"
-            },
-            "reasoning": {
-              "type": "object"
-            }
+            "model": { "type": "string" },
+            "input": { "oneOf": [{ "type": "string" }, { "type": "array" }] },
+            "stream": { "type": "boolean" },
+            "instructions": { "type": "string" },
+            "reasoning": { "type": "object" }
           }
         },
         "unsupported_parameters": [
@@ -296,89 +270,25 @@
       "display_name": "ChatGPT 语音朗读",
       "task_kind": "audio_speech",
       "capabilities": {
-        "pricing": {
-          "status": "unavailable",
-          "reference_only": true,
-          "source": "https://chatgpt.com/pricing/",
-          "note": "网页订阅功能，未查到该路由独立单价。"
-        },
-        "attachment_limits": {
-          "file_bytes": null,
-          "max_files": 0,
-          "source": "插件请求协议",
-          "note": "此入口不接受文件上传；音频流与文件上传分别计。"
-        },
-        "reasoning": {
-          "efforts": []
-        },
+        "reasoning": { "efforts": [] },
         "input_modalities": ["text"],
         "output_modalities": ["audio"],
         "endpoints": ["/v1/audio/speech"],
         "voices": ["alloy", "ash", "coral", "echo", "fable", "onyx", "nova", "sage", "shimmer"],
         "response_formats": ["mp3", "opus", "aac", "wav", "pcm", "flac"],
-        "speed": {
-          "minimum": 1,
-          "maximum": 1
-        },
+        "speed": { "minimum": 1, "maximum": 1 },
         "streaming": false,
         "input_schema": {
           "type": "object",
           "required": ["model", "input", "voice"],
           "properties": {
-            "input": {
-              "type": "string",
-              "maxLength": 100000
-            },
-            "voice": {
-              "type": "string"
-            },
-            "response_format": {
-              "enum": ["mp3", "opus", "aac", "wav", "pcm", "flac"]
-            }
+            "input": { "type": "string", "maxLength": 100000 },
+            "voice": { "type": "string" },
+            "response_format": { "enum": ["mp3", "opus", "aac", "wav", "pcm", "flac"] }
           }
         },
-        "format_requirements": {
-          "wav": ["ffmpeg"],
-          "pcm": ["ffmpeg"],
-          "flac": ["ffmpeg"]
-        },
+        "format_requirements": { "wav": ["ffmpeg"], "pcm": ["ffmpeg"], "flac": ["ffmpeg"] },
         "unsupported_parameters": ["instructions"]
-      }
-    },
-    {
-      "model_id": "chatgpt-transcribe",
-      "display_name": "ChatGPT 音频转写",
-      "task_kind": "audio_transcription",
-      "capabilities": {
-        "pricing": {
-          "status": "unavailable",
-          "reference_only": true,
-          "source": "https://chatgpt.com/pricing/",
-          "note": "网页订阅功能，未查到该路由独立单价。"
-        },
-        "attachment_limits": {
-          "max_files": 1,
-          "file_bytes": null,
-          "source": "https://chatgpt.com/",
-          "note": "网页转写接口每次提交一段音频，单文件大小未公布。"
-        },
-        "format_examples": ["wav", "mp3", "ogg", "webm", "flac", "aac", "m4a"],
-        "reasoning": {
-          "efforts": []
-        },
-        "input_modalities": ["audio"],
-        "output_modalities": ["text"],
-        "endpoints": ["/v1/audio/transcriptions", "/v1/audio/translations"],
-        "response_formats": ["json", "text"],
-        "streaming": false,
-        "unsupported_parameters": [
-          "prompt",
-          "temperature",
-          "timestamp_granularities",
-          "include",
-          "chunking_strategy"
-        ],
-        "attachment_transport": "workspace"
       }
     }
   ],
@@ -413,45 +323,28 @@
       "input_fidelity": []
     },
     "exact_size_method": "resize_to_fill",
-    "compression_requirements": {
-      "webp": ["ffmpeg"]
-    }
+    "compression_requirements": { "webp": ["ffmpeg"] },
+    "max_reference_images": 16
   },
-  "generation_settings": {
-    "title": "ChatGPT 生成配置",
-    "description": "保存后用于新的图片任务。模型留空时由 ChatGPT 按当前账号自动选择；指定模型会在任务开始时与账号可用模型列表核对。",
-    "notice": "当前真实网页协议已验证 Standard 和 Extended；未验证或账号无权限的档位不会显示，避免请求被 ChatGPT 拒绝。",
-    "fields": [
-      {
-        "key": "model",
-        "type": "text",
-        "label": "模型标识",
-        "hint": "留空最稳妥，例如 gpt-6-2-thinking",
-        "placeholder": "留空，跟随 ChatGPT 自动选择",
-        "default": ""
-      },
-      {
-        "key": "thinking_effort",
-        "type": "select",
-        "label": "思考深度",
-        "hint": "深度越高，通常等待越久",
-        "default": "extended",
-        "options": [
-          {
-            "value": "",
-            "label": "跟随 ChatGPT 默认策略"
-          },
-          {
-            "value": "standard",
-            "label": "标准思考（Medium）"
-          },
-          {
-            "value": "extended",
-            "label": "深度思考（High）"
-          }
-        ]
-      }
-    ]
+  "audio_speech_capabilities": {
+    "supports_generation": true,
+    "supported_voices": [
+      "alloy",
+      "ash",
+      "coral",
+      "echo",
+      "fable",
+      "onyx",
+      "nova",
+      "sage",
+      "shimmer"
+    ],
+    "default_voice": "alloy",
+    "supported_output_formats": ["mp3", "opus", "aac"],
+    "default_output_format": "mp3",
+    "max_input_characters": 100000,
+    "supports_speed": false,
+    "supports_instructions": false
   },
   "failure_policy": [
     {
@@ -582,11 +475,69 @@
     "file_name": "auth.json",
     "cookie_urls": ["https://chatgpt.com/"]
   },
-  "watermark": {
-    "has_watermark": false,
-    "removal_strategy": "none"
-  },
+  "watermark": { "has_watermark": false, "removal_strategy": "none" },
   "flows": {
+    "generate_audio": {
+      "steps": [
+        {
+          "_comment": "纯 HTTP 执行 ChatGPT TTS 会话并下载真实音频；不启动本地 HTTP Server",
+          "action": "plugin.run_js",
+          "script_files": [
+            "@shared/api_text_attachments.js",
+            "@shared/api_text_responses.js",
+            "@shared/api_session.js",
+            "auth.js",
+            "session_cookies.js",
+            "model_picker.js",
+            "startup.js",
+            "sentinel_vm.js",
+            "sentinel.js",
+            "conversation.js",
+            "conversation_results.js",
+            "poll_retry.js",
+            "@shared/api_text_media.js",
+            "text_media.js",
+            "text_updates.js",
+            "text_conversation.js",
+            "audio_speech.js",
+            "generate_audio.js"
+          ],
+          "timeout_ms": 14400000,
+          "save_as": "result",
+          "submission_boundary": true
+        }
+      ]
+    },
+    "generate_text": {
+      "steps": [
+        {
+          "_comment": "把通用本地文本 request 转换为 ChatGPT 平台协议；不包含剧本提示词或业务格式逻辑",
+          "action": "plugin.run_js",
+          "script_files": [
+            "@shared/api_session.js",
+            "auth.js",
+            "session_cookies.js",
+            "model_picker.js",
+            "startup.js",
+            "sentinel_vm.js",
+            "sentinel.js",
+            "conversation.js",
+            "conversation_results.js",
+            "@shared/api_text_attachments.js",
+            "@shared/api_text_responses.js",
+            "reference_upload.js",
+            "poll_retry.js",
+            "text_conversation.js",
+            "@shared/api_text_media.js",
+            "text_updates.js",
+            "text_media.js",
+            "generate_text.js"
+          ],
+          "timeout_ms": 14400000,
+          "save_as": "result"
+        }
+      ]
+    },
     "generate_image": {
       "steps": [
         {
@@ -598,12 +549,12 @@
             "@shared/api_session.js",
             "auth.js",
             "session_cookies.js",
+            "model_picker.js",
             "startup.js",
             "sentinel_vm.js",
             "sentinel.js",
             "reference_upload.js",
             "poll_retry.js",
-            "model_picker.js",
             "conversation.js",
             "conversation_results.js",
             "generate_image.js"
@@ -631,73 +582,12 @@
         }
       ]
     },
-    "generate_text": {
-      "steps": [
-        {
-          "_comment": "把通用本地文本 request 转换为 ChatGPT 平台协议；不包含剧本提示词或业务格式逻辑",
-          "action": "plugin.run_js",
-          "script_files": [
-            "@shared/api_session.js",
-            "auth.js",
-            "session_cookies.js",
-            "startup.js",
-            "sentinel_vm.js",
-            "sentinel.js",
-            "model_picker.js",
-            "conversation.js",
-            "conversation_results.js",
-            "@shared/api_text_attachments.js",
-            "@shared/api_text_responses.js",
-            "reference_upload.js",
-            "poll_retry.js",
-            "text_conversation.js",
-            "@shared/api_text_media.js",
-            "text_updates.js",
-            "text_media.js",
-            "generate_text.js"
-          ],
-          "timeout_ms": 14400000,
-          "save_as": "result"
-        }
-      ]
-    },
     "list_models": {
       "steps": [
         {
           "action": "plugin.run_js",
           "script_files": ["auth.js", "session_cookies.js", "model_picker.js", "list_models.js"],
           "timeout_ms": 60000
-        }
-      ]
-    },
-    "generate_audio": {
-      "steps": [
-        {
-          "_comment": "纯 HTTP 执行 ChatGPT TTS 会话并下载真实音频；不启动本地 HTTP Server",
-          "action": "plugin.run_js",
-          "script_files": [
-            "@shared/api_text_attachments.js",
-            "@shared/api_text_responses.js",
-            "@shared/api_session.js",
-            "auth.js",
-            "session_cookies.js",
-            "startup.js",
-            "sentinel_vm.js",
-            "sentinel.js",
-            "model_picker.js",
-            "conversation.js",
-            "conversation_results.js",
-            "poll_retry.js",
-            "@shared/api_text_media.js",
-            "text_media.js",
-            "text_updates.js",
-            "text_conversation.js",
-            "audio_speech.js",
-            "generate_audio.js"
-          ],
-          "timeout_ms": 14400000,
-          "save_as": "result",
-          "submission_boundary": true
         }
       ]
     },
@@ -717,10 +607,10 @@
           "script_files": [
             "auth.js",
             "session_cookies.js",
+            "model_picker.js",
             "startup.js",
             "sentinel_vm.js",
             "sentinel.js",
-            "model_picker.js",
             "conversation.js",
             "conversation_results.js",
             "reference_upload.js",
@@ -740,33 +630,106 @@
       ]
     }
   },
-  "registration": {
-    "enabled": false
+  "registration": { "enabled": false },
+  "task_recovery": { "media_types": ["text", "image"], "checkpoint_field": "conversation_id" },
+  "protected_json_files": ["auth.json"],
+  "generation_settings": {
+    "title": "ChatGPT 生成配置",
+    "description": "保存后用于新的图片任务。模型留空时由 ChatGPT 按当前账号自动选择；指定模型会在任务开始时与账号可用模型列表核对。",
+    "notice": "当前真实网页协议已验证 Standard 和 Extended；未验证或账号无权限的档位不会显示，避免请求被 ChatGPT 拒绝。",
+    "fields": [
+      {
+        "key": "model",
+        "type": "text",
+        "label": "模型标识",
+        "hint": "留空最稳妥，例如 gpt-6-2-thinking",
+        "placeholder": "留空，跟随 ChatGPT 自动选择",
+        "default": ""
+      },
+      {
+        "key": "thinking_effort",
+        "type": "select",
+        "label": "思考深度",
+        "hint": "深度越高，通常等待越久",
+        "default": "extended",
+        "options": [
+          { "value": "", "label": "跟随 ChatGPT 默认策略" },
+          { "value": "standard", "label": "标准思考（Medium）" },
+          { "value": "extended", "label": "深度思考（High）" }
+        ]
+      }
+    ]
   },
-  "version": "2.1.1",
-  "schema_version": 1,
-  "task_recovery": {
-    "media_types": ["text", "image"],
-    "checkpoint_field": "conversation_id"
-  },
-  "audio_speech_capabilities": {
-    "supports_generation": true,
-    "supported_voices": [
-      "alloy",
-      "ash",
-      "coral",
-      "echo",
-      "fable",
-      "onyx",
-      "nova",
-      "sage",
-      "shimmer"
+  "package_id": "chatgpt",
+  "gateway": {
+    "models": [
+      {
+        "model_id": "chatgpt-transcribe",
+        "display_name": "ChatGPT 音频转写",
+        "task_kind": "audio_transcription",
+        "capabilities": {
+          "pricing": {
+            "status": "unavailable",
+            "reference_only": true,
+            "source": "https://chatgpt.com/pricing/",
+            "note": "网页订阅功能，未查到该路由独立单价。"
+          },
+          "attachment_limits": {
+            "max_files": 1,
+            "file_bytes": null,
+            "source": "https://chatgpt.com/",
+            "note": "网页转写接口每次提交一段音频，单文件大小未公布。"
+          },
+          "format_examples": ["wav", "mp3", "ogg", "webm", "flac", "aac", "m4a"],
+          "reasoning": { "efforts": [] },
+          "input_modalities": ["audio"],
+          "output_modalities": ["text"],
+          "endpoints": ["/v1/audio/transcriptions", "/v1/audio/translations"],
+          "response_formats": ["json", "text"],
+          "streaming": false,
+          "unsupported_parameters": [
+            "prompt",
+            "temperature",
+            "timestamp_granularities",
+            "include",
+            "chunking_strategy"
+          ],
+          "attachment_transport": "workspace"
+        }
+      }
     ],
-    "default_voice": "alloy",
-    "supported_output_formats": ["mp3", "opus", "aac"],
-    "default_output_format": "mp3",
-    "max_input_characters": 100000,
-    "supports_speed": false,
-    "supports_instructions": false
-  }
+    "model_capabilities": {
+      "chatgpt-image": {
+        "attachment_limits": {
+          "max_files": null,
+          "file_bytes": 20971520,
+          "source": "https://help.openai.com/en/articles/8555545-uploading-files-and-audio-to-chatgpt",
+          "note": "图片工具单次参考图数量未核实。"
+        },
+        "file_extensions": ["png", "jpg", "jpeg", "webp", "gif"],
+        "pricing": {
+          "status": "unavailable",
+          "reference_only": true,
+          "source": "https://chatgpt.com/pricing/",
+          "note": "网页订阅功能，未查到该路由独立单价。"
+        }
+      },
+      "chatgpt-speech": {
+        "attachment_limits": {
+          "file_bytes": null,
+          "max_files": 0,
+          "source": "插件请求协议",
+          "note": "此入口不接受文件上传；音频流与文件上传分别计。"
+        },
+        "pricing": {
+          "status": "unavailable",
+          "reference_only": true,
+          "source": "https://chatgpt.com/pricing/",
+          "note": "网页订阅功能，未查到该路由独立单价。"
+        }
+      }
+    },
+    "capabilities": { "context_fields": ["audio_output_transport"] }
+  },
+  "conversation_modes": ["chat"]
 }

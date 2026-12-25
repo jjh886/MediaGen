@@ -1,4 +1,4 @@
-function codexNormalizeResponsesInput(value) {
+function codexNormalizeResponsesInput(value, model) {
   if (typeof value === 'string') {
     if (!value.trim()) throw new Error('missing_input: Codex Responses request 缺少 input。')
     return [{ type: 'message', role: 'user', content: value }]
@@ -21,6 +21,10 @@ function codexNormalizeResponsesInput(value) {
       throw new Error('invalid_input: Codex Responses input 项必须是对象。')
     }
     const next = { ...item }
+    delete next.prompt_cache_breakpoint
+    for (const part of Array.isArray(next.content) ? next.content : []) {
+      if (part && typeof part === 'object') delete part.prompt_cache_breakpoint
+    }
     if (['item_reference', 'additional_tools'].includes(next.type) && declarations.has(next.id))
       next.id = next.id.replace(/-/g, '')
     if (
@@ -41,10 +45,35 @@ function codexNormalizeResponsesInput(value) {
         output: codexResponsesText(next.content),
       }
     }
-    if (next.type === 'message' && Array.isArray(next.content))
-      next.content = next.content.map(codexNormalizeTextFile)
+    if (next.type === 'message' && Array.isArray(next.content)) {
+      next.content = next.content.map((part) =>
+        codexNormalizeTextFile(codexNormalizeAudio(part, model))
+      )
+    }
+    if (next.type === 'function_call_output' && Array.isArray(next.output)) {
+      next.output = next.output.map((part) => codexNormalizeAudio(part, model))
+    }
     return next
   })
+}
+
+// 桌面端的内联音频使用 {data, format}，Responses 需要带 MIME 类型的 data URL。
+function codexNormalizeAudio(part, model) {
+  if (model !== 'gpt-6.3-astra' || part?.type !== 'input_audio' || part.input_audio === undefined)
+    return part
+  const { data, format } = part.input_audio ?? {}
+  const mime = format === 'mp3' ? 'audio/mpeg' : format === 'wav' ? 'audio/wav' : ''
+  if (
+    !mime ||
+    typeof data !== 'string' ||
+    data.length % 4 !== 0 ||
+    !/^[A-Za-z0-9+/]+={0,2}$/.test(data)
+  ) {
+    throw new Error('invalid_input: Codex 音频需要有效的 WAV 或 MP3 Base64 数据')
+  }
+  const audio = { ...part, audio_url: 'data:' + mime + ';base64,' + data }
+  delete audio.input_audio
+  return audio
 }
 
 function codexExternalContext(name, output) {
@@ -88,13 +117,16 @@ function codexNormalizeTextFile(part) {
   if (
     !mime.startsWith('text/') &&
     !['application/json', 'application/xml', 'application/javascript'].includes(mime) &&
-    !((!mime || mime === 'application/octet-stream') && textExtension.test(name))
+    !(!mime && textExtension.test(name))
   )
     return part
   const encoded = match ? match[2] : part.file_data
+  const bytes = host.call('crypto.base64_decode_latin1', { text: encoded }).value
   let text
   try {
-    text = host.call('crypto.base64url_decode_utf8', { text: encoded }).value
+    text = decodeURIComponent(
+      Array.from(bytes, (char) => '%' + char.charCodeAt(0).toString(16).padStart(2, '0')).join('')
+    )
   } catch (_) {
     throw new Error('invalid_input: Codex 文本附件必须使用有效 UTF-8 编码')
   }

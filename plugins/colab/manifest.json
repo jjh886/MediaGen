@@ -1,6 +1,7 @@
 {
+  "package_assets": ["MediaGen_Colab_Host.ipynb"],
   "schema_version": 1,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "platform_id": "colab",
   "display_name": "Google Colab",
   "sort_order": 35,
@@ -271,6 +272,7 @@
     ],
     "network_hosts": ["google.com", "googleapis.com", "googleusercontent.com", "colab.dev"],
     "context_fields": [
+      "output_format",
       "task_id",
       "account_id",
       "profile_dir",

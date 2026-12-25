@@ -10,7 +10,7 @@ function chatgptApiBootstrap(auth, includeImages = true) {
       '/backend-api/accounts/check/{version}',
     ],
     ['/backend-api/settings/user', '/backend-api/settings/user'],
-    [CHATGPT_MODELS_PATH, '/backend-api/models'],
+    ...(includeImages ? [[CHATGPT_MODELS_PATH, '/backend-api/models']] : []),
     ...(includeImages ? [['/backend-api/images/bootstrap', '/backend-api/images/bootstrap']] : []),
   ]
   const responses = {}

@@ -69,6 +69,7 @@ pub(crate) fn build_image_flow_context(
         "input_fidelity": input.input_fidelity,
         "reasoning_effort": input.reasoning_effort,
         "size": input.size,
+        "image_action": input.action,
         "action": input.action,
     }))
 }

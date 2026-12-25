@@ -3,7 +3,7 @@ function main(ctx) {
   if (saved.phase === 'completed' && saved.result?.response) return saved.result
   const normalized = codexNormalizeResponsesRequest(ctx.request, ctx.platform_config)
   let auth = codexEnsureFreshAuth(ctx)
-  codexApplyReasoning(ctx, auth, normalized.payload)
+  codexApplyReasoning(ctx, normalized.payload)
   host.checkpoint({ phase: 'submitting' })
   let execution = codexExecuteResponses(auth, normalized.payload, ctx)
   if (!execution.outputStarted && !execution.response && execution.status === 401) {
@@ -15,7 +15,7 @@ function main(ctx) {
   if (
     !execution.outputStarted &&
     ((execution.status >= 400 && execution.status < 500) ||
-      execution.contextRejected ||
+      execution.inputRejected ||
       execution.rejectedBeforeOutput)
   ) {
     host.checkpoint({ phase: 'ready' })

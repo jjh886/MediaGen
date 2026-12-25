@@ -106,10 +106,8 @@
     "ignore_contains_any": [],
     "captcha_selectors": []
   },
-  "registration": {
-    "enabled": false
-  },
-  "version": "1.1.6",
+  "registration": { "enabled": false },
+  "version": "1.2.0",
   "platform_id": "gemini",
   "display_name": "Gemini",
   "sort_order": 25,
@@ -158,42 +156,6 @@
       "quality"
     ]
   },
-  "discovered_model_metadata": {
-    "gemini-4-neon": {
-      "pricing": {
-        "reference_only": true,
-        "source": "https://ai.google.dev/gemini-api/docs/pricing",
-        "currency": "USD",
-        "unit": "1M tokens",
-        "input": 3,
-        "cached_input": 0.15,
-        "output": 15,
-        "status": "reference_only"
-      },
-      "attachment_limits": {
-        "file_bytes": 104857600,
-        "video_bytes": 2147483648,
-        "max_files": 10,
-        "source": "https://support.google.com/gemini/answer/14903178",
-        "note": "同一提示中音频合计 10 分钟、视频合计 5 分钟；符合条件的 Google AI 套餐分别为 3 小时和 1 小时。"
-      }
-    },
-    "gemini-auto": {
-      "pricing": {
-        "status": "unavailable",
-        "reference_only": true,
-        "source": "https://ai.google.dev/gemini-api/docs/pricing",
-        "note": "网页自动选择模型，无固定单价。"
-      },
-      "attachment_limits": {
-        "file_bytes": 104857600,
-        "video_bytes": 2147483648,
-        "max_files": 10,
-        "source": "https://support.google.com/gemini/answer/14903178",
-        "note": "同一提示中音频合计 10 分钟、视频合计 5 分钟；符合条件的 Google AI 套餐分别为 3 小时和 1 小时。"
-      }
-    }
-  },
   "models": [
     {
       "model_id": "gemini-4-hydrogen",
@@ -216,10 +178,7 @@
         "endpoints": ["/v1/responses", "/v1/chat/completions"],
         "tool_calling": false,
         "streaming": true,
-        "reasoning": {
-          "efforts": ["low", "medium", "high"],
-          "default_effort": "low"
-        },
+        "reasoning": { "efforts": ["low", "medium", "high"], "default_effort": "low" },
         "unsupported_parameters": [
           "temperature",
           "top_p",
@@ -233,28 +192,11 @@
           "type": "object",
           "required": ["model", "input"],
           "properties": {
-            "model": {
-              "type": "string"
-            },
-            "input": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array"
-                }
-              ]
-            },
-            "stream": {
-              "type": "boolean"
-            },
-            "instructions": {
-              "type": "string"
-            },
-            "reasoning": {
-              "type": "object"
-            }
+            "model": { "type": "string" },
+            "input": { "oneOf": [{ "type": "string" }, { "type": "array" }] },
+            "stream": { "type": "boolean" },
+            "instructions": { "type": "string" },
+            "reasoning": { "type": "object" }
           }
         },
         "file_extensions": [
@@ -481,10 +423,7 @@
         "endpoints": ["/v1/responses", "/v1/chat/completions"],
         "tool_calling": false,
         "streaming": true,
-        "reasoning": {
-          "efforts": ["low", "medium", "high"],
-          "default_effort": "low"
-        },
+        "reasoning": { "efforts": ["low", "medium", "high"], "default_effort": "low" },
         "unsupported_parameters": [
           "temperature",
           "top_p",
@@ -498,28 +437,11 @@
           "type": "object",
           "required": ["model", "input"],
           "properties": {
-            "model": {
-              "type": "string"
-            },
-            "input": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array"
-                }
-              ]
-            },
-            "stream": {
-              "type": "boolean"
-            },
-            "instructions": {
-              "type": "string"
-            },
-            "reasoning": {
-              "type": "object"
-            }
+            "model": { "type": "string" },
+            "input": { "oneOf": [{ "type": "string" }, { "type": "array" }] },
+            "stream": { "type": "boolean" },
+            "instructions": { "type": "string" },
+            "reasoning": { "type": "object" }
           }
         },
         "file_extensions": [
@@ -746,10 +668,7 @@
         "endpoints": ["/v1/responses", "/v1/chat/completions"],
         "tool_calling": false,
         "streaming": true,
-        "reasoning": {
-          "efforts": ["low", "medium", "high"],
-          "default_effort": "low"
-        },
+        "reasoning": { "efforts": ["low", "medium", "high"], "default_effort": "low" },
         "unsupported_parameters": [
           "temperature",
           "top_p",
@@ -763,28 +682,11 @@
           "type": "object",
           "required": ["model", "input"],
           "properties": {
-            "model": {
-              "type": "string"
-            },
-            "input": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array"
-                }
-              ]
-            },
-            "stream": {
-              "type": "boolean"
-            },
-            "instructions": {
-              "type": "string"
-            },
-            "reasoning": {
-              "type": "object"
-            }
+            "model": { "type": "string" },
+            "input": { "oneOf": [{ "type": "string" }, { "type": "array" }] },
+            "stream": { "type": "boolean" },
+            "instructions": { "type": "string" },
+            "reasoning": { "type": "object" }
           }
         },
         "file_extensions": [
@@ -988,21 +890,8 @@
       "display_name": "Gemini 图片",
       "task_kind": "image",
       "capabilities": {
-        "pricing": {
-          "status": "unavailable",
-          "reference_only": true,
-          "source": "https://one.google.com/about/google-ai-plans/",
-          "note": "网页媒体工具未标出可唯一对应的 API 计费模型。"
-        },
-        "attachment_limits": {
-          "file_bytes": 104857600,
-          "max_files": 10,
-          "source": "https://support.google.com/gemini/answer/14903178"
-        },
         "format_examples": ["png", "jpg", "jpeg", "webp"],
-        "reasoning": {
-          "efforts": []
-        },
+        "reasoning": { "efforts": [] },
         "input_modalities": ["text", "image"],
         "output_modalities": ["image"],
         "endpoints": ["/v1/images/generations", "/v1/images/edits"]
@@ -1013,25 +902,9 @@
       "display_name": "Gemini 视频",
       "task_kind": "video",
       "capabilities": {
-        "pricing": {
-          "status": "unavailable",
-          "reference_only": true,
-          "source": "https://one.google.com/about/google-ai-plans/",
-          "note": "网页媒体工具未标出可唯一对应的 API 计费模型。"
-        },
-        "attachment_limits": {
-          "max_files": 6,
-          "file_bytes": 104857600,
-          "source": "https://support.google.com/gemini/answer/16126339",
-          "video_bytes": 2147483648,
-          "max_reference_images": 5,
-          "max_reference_videos": 1
-        },
         "format_examples": ["png", "jpg", "jpeg", "webp", "mp4", "mov"],
-        "reasoning": {
-          "efforts": []
-        },
-        "input_modalities": ["text", "image", "video"],
+        "reasoning": { "efforts": [] },
+        "input_modalities": ["text", "image"],
         "output_modalities": ["video"],
         "endpoints": ["/v1/videos", "/v1/videos/{video_id}", "/v1/videos/{video_id}/content"]
       }
@@ -1199,6 +1072,11 @@
     "checkpoint_field": "conversation_id"
   },
   "protected_json_files": ["auth.json"],
+  "image_capabilities": {
+    "supports_generation": true,
+    "supports_edit": true,
+    "max_reference_images": 10
+  },
   "video_capabilities": {
     "supports_generation": true,
     "supports_image_reference": true,
@@ -1206,9 +1084,74 @@
     "supports_video_reference": true,
     "max_reference_videos": 1
   },
-  "image_capabilities": {
-    "supports_generation": true,
-    "supports_edit": true,
-    "max_reference_images": 10
+  "discovered_model_metadata": {
+    "gemini-4-neon": {
+      "pricing": {
+        "reference_only": true,
+        "source": "https://ai.google.dev/gemini-api/docs/pricing",
+        "currency": "USD",
+        "unit": "1M tokens",
+        "input": 3,
+        "cached_input": 0.15,
+        "output": 15,
+        "status": "reference_only"
+      },
+      "attachment_limits": {
+        "file_bytes": 104857600,
+        "video_bytes": 2147483648,
+        "max_files": 10,
+        "source": "https://support.google.com/gemini/answer/14903178",
+        "note": "同一提示中音频合计 10 分钟、视频合计 5 分钟；符合条件的 Google AI 套餐分别为 3 小时和 1 小时。"
+      }
+    },
+    "gemini-auto": {
+      "pricing": {
+        "status": "unavailable",
+        "reference_only": true,
+        "source": "https://ai.google.dev/gemini-api/docs/pricing",
+        "note": "网页自动选择模型，无固定单价。"
+      },
+      "attachment_limits": {
+        "file_bytes": 104857600,
+        "video_bytes": 2147483648,
+        "max_files": 10,
+        "source": "https://support.google.com/gemini/answer/14903178",
+        "note": "同一提示中音频合计 10 分钟、视频合计 5 分钟；符合条件的 Google AI 套餐分别为 3 小时和 1 小时。"
+      }
+    }
+  },
+  "conversation_modes": ["chat"],
+  "gateway": {
+    "model_capabilities": {
+      "gemini-image": {
+        "attachment_limits": {
+          "file_bytes": 104857600,
+          "max_files": 10,
+          "source": "https://support.google.com/gemini/answer/14903178"
+        },
+        "pricing": {
+          "status": "unavailable",
+          "reference_only": true,
+          "source": "https://one.google.com/about/google-ai-plans/",
+          "note": "网页媒体工具未标出可唯一对应的 API 计费模型。"
+        }
+      },
+      "gemini-video": {
+        "attachment_limits": {
+          "max_files": 6,
+          "file_bytes": 104857600,
+          "source": "https://support.google.com/gemini/answer/16126339",
+          "video_bytes": 2147483648,
+          "max_reference_images": 5,
+          "max_reference_videos": 1
+        },
+        "pricing": {
+          "status": "unavailable",
+          "reference_only": true,
+          "source": "https://one.google.com/about/google-ai-plans/",
+          "note": "网页媒体工具未标出可唯一对应的 API 计费模型。"
+        }
+      }
+    }
   }
 }

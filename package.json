@@ -8,6 +8,8 @@
     "apps/console"
   ],
   "scripts": {
+    "plugins:check": "node scripts/plugin-packages.mjs check",
+    "plugins:sync": "node scripts/plugin-packages.mjs sync",
     "prepare": "husky",
     "dev:console": "npm --workspace @mediagen/console run dev",
     "dev:server": "cargo run -p mediagen-server",

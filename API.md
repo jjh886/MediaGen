@@ -61,9 +61,14 @@ Authorization: Bearer <你的 MediaGen API Key>
 ```text
 chatgpt-gpt-6.2
 chatgpt-gpt-6
+codex-gpt-6.3-astra
 codex-gpt-6.2-sol
-codex-gpt-6.2-astra
+codex-gpt-6.1-terra
+codex-gpt-6-luna
 codex-gpt-image-2.6-flare
+codex-gpt-image-2.6-sunburst
+codex-gpt-live-1
+codex-gpt-realtime-2.1
 ```
 
 示例：

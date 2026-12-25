@@ -16,11 +16,18 @@ function main(ctx) {
   if (!saved.conversation_id && saved.phase !== 'submitting')
     chatgptApiAssertModelAvailable({ model_limits: storedAuth.auth?.model_limits }, request.model)
   const auth = chatgptApiRefreshSession(storedAuth)
-  const bootstrap =
-    !saved.conversation_id && saved.phase !== 'submitting' ? chatgptApiBootstrap(auth, false) : null
   let initialized
   if (!saved.conversation_id && saved.phase !== 'submitting') {
-    chatgptApiTextReasoning(auth, request, bootstrap['/backend-api/models'])
+    chatgptApiBootstrap(auth, false)
+    let routes
+    try {
+      routes = host.call('file.read_json', {
+        path: ctx.profile_dir + '/text-model-routes.json',
+      })?.routes
+    } catch {
+      // 首次使用或旧账号尚未同步账号目录。
+    }
+    chatgptApiTextReasoning(request, routes)
     chatgptApiAssertModelAvailable({ model_limits: storedAuth.auth?.model_limits }, request.model)
     initialized = chatgptApiInitializeConversation(auth)
     // 限额检查必须先于上传和提交，才能安全切换账号且不重复消耗上传额度。

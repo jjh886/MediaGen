@@ -19,7 +19,7 @@ impl PluginLoader {
     pub fn load_from(plugins_dir: &Path) -> Result<Self, String> {
         let mut plugins = HashMap::new();
         let mut plugin_dirs = HashMap::new();
-        let indexed_names = read_plugin_index(plugins_dir);
+        let indexed_names = read_plugin_index(plugins_dir)?;
 
         for path in plugin_candidates(plugins_dir, indexed_names.as_deref())? {
             let manifest_path = path.join("manifest.json");
@@ -28,8 +28,10 @@ impl PluginLoader {
             }
             let content = std::fs::read_to_string(&manifest_path)
                 .map_err(|e| format!("读取插件 manifest 失败 {}: {e}", manifest_path.display()))?;
-            let manifest: PluginManifest = serde_json::from_str(&content)
+            let mut manifest: PluginManifest = serde_json::from_str(&content)
                 .map_err(|e| format!("解析插件 manifest 失败 {}: {e}", manifest_path.display()))?;
+            crate::gateway::apply(&mut manifest)
+                .map_err(|error| format!("{}: {error}", manifest_path.display()))?;
             plugin_dirs.insert(manifest.platform_id.clone(), path);
             plugins.insert(manifest.platform_id.clone(), manifest);
         }
@@ -103,19 +105,21 @@ fn plugin_candidates(
     Ok(paths)
 }
 
-fn read_plugin_index(plugins_dir: &Path) -> Option<Vec<String>> {
-    let index_path = plugins_dir.join("plugins.index.json");
-    let content = std::fs::read_to_string(index_path).ok()?;
-    let value: serde_json::Value = serde_json::from_str(&content).ok()?;
-    let plugins = value.get("plugins")?.as_array()?;
-    Some(
-        plugins
-            .iter()
-            .filter_map(|item| item.as_str())
-            .filter(|name| is_safe_plugin_dir_name(name))
-            .map(ToOwned::to_owned)
-            .collect(),
-    )
+fn read_plugin_index(plugins_dir: &Path) -> Result<Option<Vec<String>>, String> {
+    // 仅没有索引的独立插件目录允许扫描，损坏的启用列表不能意外启用暂存插件。
+    let content = match std::fs::read_to_string(plugins_dir.join("plugins.index.json")) {
+        Ok(content) => content,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("读取插件索引失败: {error}")),
+    };
+    #[derive(serde::Deserialize)]
+    struct Index {
+        plugins: Vec<String>,
+    }
+    let mut index: Index =
+        serde_json::from_str(&content).map_err(|error| format!("插件索引格式无效: {error}"))?;
+    index.plugins.retain(|name| is_safe_plugin_dir_name(name));
+    Ok(Some(index.plugins))
 }
 
 fn is_safe_plugin_dir_name(name: &str) -> bool {
@@ -186,6 +190,21 @@ mod tests {
             loader.resolve_model("valid-model").unwrap().0.platform_id,
             "valid"
         );
+    }
+
+    #[test]
+    fn invalid_index_cannot_activate_staged_packages() {
+        let root = temp_plugins_dir("staged");
+        fs::create_dir_all(root.join("staged")).unwrap();
+        fs::write(
+            root.join("staged/manifest.json"),
+            manifest_json("staged", 1),
+        )
+        .unwrap();
+        for value in ["{", "{}", r#"{"plugins":false}"#] {
+            fs::write(root.join("plugins.index.json"), value).unwrap();
+            assert!(PluginLoader::load_from(&root).is_err());
+        }
     }
 
     #[test]

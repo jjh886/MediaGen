@@ -1,3 +1,4 @@
+mod gateway;
 mod js_runtime;
 mod plugin_loader;
 

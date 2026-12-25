@@ -6,7 +6,10 @@ function chatgptApiTextOptions(init, request) {
   if (requestedModel.endsWith('-wm')) {
     throw new Error('invalid_input: Work 模型需要独立的 Work 任务，不能用于普通文本生成')
   }
-  const model = requestedModel || String(init?.default_model_slug || 'auto')
+  const aliases = ['chatgpt api text', 'chatgpt-api-text', 'chatgpt-web']
+  const model = aliases.includes(requestedModel.toLowerCase())
+    ? String(init?.default_model_slug || 'auto')
+    : requestedModel || String(init?.default_model_slug || 'auto')
   chatgptApiAssertModelAvailable(init, model)
   return {
     model,
@@ -241,58 +244,6 @@ function chatgptApiTextMessageMetadata() {
   return {}
 }
 
-function chatgptApiWaitForText(auth, conversationId, baselineParentId) {
-  const started = Date.now()
-  const checkpoint = host.checkpoint() || {}
-  const sameConversation = checkpoint.conversation_id === conversationId
-  let delay = sameConversation
-    ? chatgptApiClampPollDelay(checkpoint.poll_retry_ms || CHATGPT_API_TEXT_POLL_MS, 3600000)
-    : CHATGPT_API_TEXT_POLL_MS
-  let nextPollAt = sameConversation ? Number(checkpoint.poll_next_at_ms || 0) : 0
-  let waitingForReadSlot = false
-  while (Date.now() - started < CHATGPT_API_TEXT_TIMEOUT_MS) {
-    if (nextPollAt > Date.now()) {
-      host.call('time.sleep', {
-        milliseconds: Math.min(
-          nextPollAt - Date.now(),
-          CHATGPT_API_TEXT_TIMEOUT_MS - (Date.now() - started)
-        ),
-      })
-      if (Date.now() - started >= CHATGPT_API_TEXT_TIMEOUT_MS) break
-    }
-    const response = chatgptApiTextConversationResponse(auth, conversationId)
-    chatgptApiRequireRetryableRead(response, conversationId)
-    waitingForReadSlot = chatgptApiPollRateLimited(response) && response.coalesced === true
-    if (chatgptApiPollRateLimited(response)) {
-      delay = chatgptApiPollRetryDelayMs(response, delay)
-      nextPollAt = Date.now() + delay
-      if (sameConversation) {
-        host.checkpoint({
-          ...host.checkpoint(),
-          poll_retry_ms: delay,
-          poll_next_at_ms: nextPollAt,
-          poll_rate_limited: true,
-          poll_rate_limit_source: 'local',
-        })
-      }
-      continue
-    }
-    const conversation = chatgptApiRequireOk(response, '轮询 ChatGPT 文本结果').body || {}
-    delay = CHATGPT_API_TEXT_POLL_MS
-    nextPollAt = 0
-    if (sameConversation) {
-      host.checkpoint({ ...host.checkpoint(), poll_retry_ms: delay, poll_next_at_ms: 0 })
-    }
-    const error = chatgptApiTextConversationError(conversation)
-    if (error) chatgptApiFailConversation(error)
-    const result = chatgptApiFinalTextFromConversation(conversation, baselineParentId)
-    if (result) return result
-    host.call('time.sleep', { milliseconds: delay })
-  }
-  if (waitingForReadSlot) throw new Error('temporary_unavailable: 本机查询仍在排队，继续原任务')
-  chatgptApiFailConversation('generation_timeout')
-}
-
 function chatgptApiTextConversationError(conversation) {
   const category = chatgptApiErrorCategory(conversation)
   if (category) return category + ': ' + chatgptApiHttpSummary({ body: conversation })
@@ -323,38 +274,4 @@ function chatgptApiTextConversationResponse(auth, conversationId, timeoutMs = 60
     timeout_ms: timeoutMs,
     retry: { max_attempts: 1 },
   })
-}
-
-function chatgptApiFinalTextFromConversation(conversation, baselineParentId) {
-  const mapping = conversation?.mapping
-  let nodeId = String(conversation?.current_node || '')
-  if (!mapping || !nodeId || nodeId === baselineParentId) return ''
-  const candidates = []
-  let reachedBaseline = baselineParentId === 'client-created-root'
-  const visited = []
-  while (nodeId && mapping[nodeId] && !visited.includes(nodeId)) {
-    visited.push(nodeId)
-    if (nodeId === baselineParentId) {
-      reachedBaseline = true
-      break
-    }
-    const message = mapping[nodeId].message
-    const channel = String(message?.channel || '')
-    const text = chatgptApiTextParts(message?.content?.parts).trim()
-    const finished =
-      message?.end_turn === true ||
-      Boolean(message?.metadata?.finish_details) ||
-      message?.status === 'finished_successfully'
-    if (
-      message?.author?.role === 'assistant' &&
-      (!channel || channel === 'final') &&
-      text &&
-      finished
-    ) {
-      candidates.push(text)
-    }
-    nodeId = String(mapping[nodeId].parent || '')
-  }
-  if (!reachedBaseline && baselineParentId !== 'client-created-root') return ''
-  return candidates[0] || ''
 }

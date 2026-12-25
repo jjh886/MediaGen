@@ -322,7 +322,7 @@ function codexFirstNonEmpty(values) {
   }
   return ''
 }
-const CODEX_UPSTREAM_VERSION = '0.169.0'
+const CODEX_UPSTREAM_VERSION = '0.179.0'
 // 浏览器版本是 Chrome 版本，不能冒充 Codex 协议版本；系统身份跟随账号配置。
 function codexAuthHeaders(ctx) {
   const os = String(ctx?.browser_os || ctx?.account?.browser_os || '')
@@ -349,7 +349,6 @@ function codexUpstreamHeaders(accessToken, accountId, accept, ctx) {
     authorization: 'Bearer ' + accessToken,
     accept: accept || 'text/event-stream',
     'content-type': 'application/json',
-    'openai-beta': 'responses=experimental',
     ...codexAuthHeaders(ctx),
     version: CODEX_UPSTREAM_VERSION,
     'session-id':
@@ -364,16 +363,24 @@ function codexUpstreamHeaders(accessToken, accountId, accept, ctx) {
   return headers
 }
 
-function codexSupportedTextModel(model) {
-  return /^gpt-(?:6\.2-(?:sol|astra)|6\.1-terra|6-(?:astra|sol|luna)|5\.6-(?:sol|terra|luna))$/.test(
-    model
-  )
+const CODEX_TEXT_EFFORTS = {
+  'gpt-6.3-astra': ['low', 'medium', 'high', 'xhigh', 'max'],
+  'gpt-6.2-sol': ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+  'gpt-6.1-terra': ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+  'gpt-6-luna': ['low', 'medium', 'high', 'xhigh', 'max'],
 }
 
-const CODEX_REASONING_EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+function codexSupportedTextModel(model) {
+  return typeof model === 'string' && Object.hasOwn(CODEX_TEXT_EFFORTS, model)
+}
+
+function codexSupportedEffort(effort, model) {
+  return codexSupportedTextModel(model) && CODEX_TEXT_EFFORTS[model].includes(effort)
+}
 
 function codexServiceTiers(model, accountTier) {
-  if (!['gpt-6.2-sol', 'gpt-6.2-astra'].includes(model?.slug)) return undefined
+  if (model?.slug === 'gpt-6.3-astra') return ['auto', 'default', 'fast', 'priority']
+  if (model?.slug !== 'gpt-6.2-sol') return undefined
   const tiers = ['auto', 'default', 'flex', 'scale', 'fast', 'priority']
   const plan = String(accountTier || '')
     .toLowerCase()

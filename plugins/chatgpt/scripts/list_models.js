@@ -10,10 +10,17 @@ function main(ctx) {
   if (!Array.isArray(result.body?.models)) throw new Error('模型目录响应无效')
   const catalog = result.body
   const entries = []
+  const textRoutes = {}
   for (const family of CHATGPT_CHAT_MODELS) {
     const routes = chatgptApiPickerOptions(catalog, family)
     const base = catalog.models.find((m) => m?.slug === family.base)
     if (!routes.size && (!base || Array.isArray(catalog.versions))) continue
+    const fallback =
+      routes.get('standard') ||
+      (!Array.isArray(catalog.versions) && base
+        ? { model: family.base }
+        : routes.values().next().value)
+    textRoutes[family.id] = { ...Object.fromEntries(routes), default: fallback }
     entries.push({
       model_id: family.id,
       display_name: family.title,
@@ -24,6 +31,11 @@ function main(ctx) {
       },
     })
   }
+  if (ctx.profile_dir)
+    host.call('file.write_json', {
+      path: ctx.profile_dir + '/text-model-routes.json',
+      value: { routes: textRoutes },
+    })
   return {
     models: entries.map(({ max_tokens, reasoning, ...entry }) => ({
       ...entry,
