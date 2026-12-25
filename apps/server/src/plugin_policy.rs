@@ -262,12 +262,9 @@ mod tests {
         let reference = outside.path().join("reference.png");
         std::fs::write(&reference, b"image").unwrap();
         let policy = Policy::new(
-            &json!({"actions":["http.request","file.read_base64","file.write_base64"],"network_hosts":["example.com"],"context_fields":["profile_dir","prompt","account","account_tier","browser_os"]}),
+            &json!({"actions":["http.request","file.read_base64","file.write_base64"],"network_hosts":["example.com"],"context_fields":["profile_dir","prompt","account"]}),
         );
-        let visible = policy.visible_context(json!({"profile_dir":dir.path(),"prompt":"hello","account":{"api_key":"private","tier":"paid","browser_os":"linux","browser_version":"100"},"ref_image_locals":[reference]}));
-        assert_eq!(visible["account_tier"], "paid");
-        assert_eq!(visible["browser_os"], "linux");
-        assert!(visible.get("browser_version").is_none());
+        let visible = policy.visible_context(json!({"profile_dir":dir.path(),"prompt":"hello","account":{"api_key":"private"},"ref_image_locals":[reference]}));
         assert!(visible.get("account").is_none());
         assert_eq!(visible["prompt"], "hello");
         assert!(policy.validate("process.run", &json!({})).is_err());

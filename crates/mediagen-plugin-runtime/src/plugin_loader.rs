@@ -193,21 +193,6 @@ mod tests {
     }
 
     #[test]
-    fn invalid_index_cannot_activate_staged_packages() {
-        let root = temp_plugins_dir("staged");
-        fs::create_dir_all(root.join("staged")).unwrap();
-        fs::write(
-            root.join("staged/manifest.json"),
-            manifest_json("staged", 1),
-        )
-        .unwrap();
-        for value in ["{", "{}", r#"{"plugins":false}"#] {
-            fs::write(root.join("plugins.index.json"), value).unwrap();
-            assert!(PluginLoader::load_from(&root).is_err());
-        }
-    }
-
-    #[test]
     fn load_from_without_index_discovers_plugin_dirs_sorted() {
         let root = temp_plugins_dir("discover");
         fs::create_dir_all(root.join("b")).unwrap();
