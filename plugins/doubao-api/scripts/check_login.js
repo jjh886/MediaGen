@@ -25,7 +25,11 @@
           throw error
         }
       }
-      if (!state?.completed) return JSON.stringify({ loggedIn: false })
+      if (!state?.completed)
+        return JSON.stringify({
+          loggedIn: false,
+          reason: state ? '请先在豆包窗口完成人机验证' : '豆包验证组件尚未就绪，请稍后重试',
+        })
     }
     const url = doubaoBrowserAccountUrl(
       performance.getEntriesByType('resource').map((entry) => entry.name)

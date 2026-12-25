@@ -239,13 +239,8 @@ function doubaoPrepareAttachment(session, file, messageId) {
   }
 }
 
-function doubaoUploadReferences(ctx, session, options) {
-  if (ctx.ref_audio_locals?.length) {
-    throw new Error('invalid_input: 所选豆包网页视频模式不支持音频参考')
-  }
+function doubaoUploadReferences(ctx, session, selected) {
   const videos = ctx.ref_video_locals || []
-  if (videos.length > (options?.referenceMedia?.max_ref_video_count || 0))
-    throw new Error('invalid_input: 所选豆包模型不支持此数量的参考视频')
   const paths = ctx.ref_image_locals || []
   const dataUrls = ctx.ref_image_dataurls || []
   const count = Math.max(paths.length, dataUrls.length)
@@ -272,35 +267,50 @@ function doubaoUploadReferences(ctx, session, options) {
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.mime_type)) {
       throw new Error('invalid_input: 豆包参考图须为PNG、JPEG 或 WebP')
     }
+    file.name = '参考图' + (index + 1) + '.' + file.mime_type.split('/')[1]
+    references.push(doubaoPrepareAttachment(session, file, messageId))
+  }
+  for (const path of ctx.ref_audio_locals || []) {
+    const ext = path.split('.').pop().toLowerCase()
+    if (!['wav', 'mp3'].includes(ext)) throw new Error('invalid_input: 参考音频仅支持 WAV 或 MP3')
+    const file = {
+      ...host.call('file.read_base64', { path }),
+      path,
+      name: '参考音频1.' + ext,
+      mime_type: ext === 'wav' ? 'audio/wav' : 'audio/mpeg',
+    }
+    doubaoInspectAudio(file)
     references.push(doubaoPrepareAttachment(session, file, messageId))
   }
   for (const path of videos)
-    references.push(doubaoUploadVideoReference(ctx, session, path, messageId, options))
+    references.push(doubaoUploadVideoReference(session, path, messageId, selected))
   return references
 }
 
 function doubaoUploadTextAttachments(ctx, session, request) {
   const files = request.input.flatMap((item) => item.attachments || [])
   if (files.some((attachment) => attachment.mime_type.startsWith('video/')))
-    throw new Error('invalid_input: 当前豆包网页对话不支持视频文件附件')
+    throw new Error('invalid_input: 当前豆包工作对话不支持视频文件附件')
   const messageId = doubaoMessageId()
   const prepared = files.map((attachment, index) => {
     const file = apiTextMaterializeAttachment(ctx, attachment, index)
     if (file.mime_type.startsWith('image/'))
       Object.assign(file, host.call('file.inspect_image', { path: file.path }))
-    if (file.mime_type.startsWith('audio/')) {
-      const info = host.call('file.inspect_media', { path: file.path })
-      if (!info.has_audio || info.has_video || !(info.duration > 0))
-        throw new Error('invalid_input: 音频附件内容或时长无效')
-      Object.assign(file, {
-        duration: info.duration,
-        selected_at: Date.now(),
-        audio_attachment_id: apiTextUuid(),
-      })
-    }
+    if (file.mime_type.startsWith('audio/')) doubaoInspectAudio(file)
     return file
   })
   return prepared.map((file) => doubaoPrepareAttachment(session, file, messageId))
+}
+
+function doubaoInspectAudio(file) {
+  const info = host.call('file.inspect_media', { path: file.path })
+  if (!info.has_audio || info.has_video || !(info.duration > 0))
+    throw new Error('invalid_input: 音频附件内容或时长无效')
+  Object.assign(file, {
+    duration: info.duration,
+    selected_at: Date.now(),
+    audio_attachment_id: apiTextUuid(),
+  })
 }
 
 function doubaoReferenceBlocks(references) {

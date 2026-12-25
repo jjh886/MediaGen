@@ -39,7 +39,10 @@ function doubaoBrowserAccountUrl(resources) {
 
 function doubaoBrowserPassportCapture(resources) {
   const passportRequests = {}
-  const accountConfigSource = (window.__LOADABLE_LOADED_CHUNKS__ || [])
+  // 新版聊天页使用 Rspack，旧版仍由 Loadable 注册账号模块。
+  const accountConfigSource = [window.rspackChunkapp_flow_chat, window.__LOADABLE_LOADED_CHUNKS__]
+    .filter(Array.isArray)
+    .flat()
     .flatMap((chunk) => Object.values(chunk[1] || {}))
     .filter((module) => typeof module === 'function')
     .map((module) => module.toString())

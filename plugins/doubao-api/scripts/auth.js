@@ -141,8 +141,16 @@ function doubaoSaveVerification(session, data) {
 }
 
 function doubaoCheckError(data, session) {
+  // 网关有时在 HTTP 200 中拼接两段错误 JSON，运行时会将整个响应作为文本返回。
+  if (typeof data === 'string' && /^\s*\{\s*"code"\s*:/.test(data)) {
+    if (/"code"\s*:\s*710010101\b/.test(data) && /"message"\s*:\s*"no permission"/i.test(data))
+      throw new Error('account_permission_denied: 豆包未授权当前接口')
+    throw new Error('invalid_response: 豆包返回了无法解析的错误信息')
+  }
   const code = Number(data?.code || 0)
   if (!code) return
+  if (code === 710010101 && data.message === 'no permission')
+    throw new Error('account_permission_denied: 豆包未授权当前接口')
   if ([401, 101, 10000, 10002].includes(code)) throw new Error('LOGIN_EXPIRED: 豆包登录已失效')
   if (code === 710022004) {
     doubaoSaveVerification(session, data)
@@ -165,7 +173,10 @@ function doubaoCheckCommerce(content) {
   } catch (_) {
     throw new Error('invalid_response: 豆包功能限制响应无效')
   }
-  if (snapshot?.unavailable_reason?.type === 2) {
+  const reason = snapshot?.unavailable_reason
+  if (snapshot?.is_free === true && reason?.type === 1 && reason.reset_period === 1)
+    throw new Error('insufficient_quota: 豆包当前功能的今日免费额度已用完')
+  if (reason?.type === 2) {
     const reset = Number(snapshot.unavailable_reason.reset_at)
     const seconds =
       Number.isFinite(reset) && reset > Date.now() ? Math.ceil((reset - Date.now()) / 1000) : 0
@@ -174,5 +185,5 @@ function doubaoCheckCommerce(content) {
         (seconds ? '，retry after ' + seconds + ' seconds' : '')
     )
   }
-  throw new Error('platform_rejected: 豆包当前功能受订阅限制')
+  throw new Error('account_permission_denied: 豆包当前功能受订阅限制')
 }

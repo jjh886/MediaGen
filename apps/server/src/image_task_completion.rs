@@ -46,20 +46,14 @@ pub(crate) async fn create_verification_session(
         Err(error) => Err(error),
     }
     .map_err(|error| (409, "verification_required", error.to_string()))?;
-    if let Some(detection) = manifest.extra.get("login_detection") {
-        if detection.get("context_file").is_some() {
-            let references = crate::flow_templates::collect_script_files(detection);
-            if !references.is_empty() {
-                // 插件根据持久化验证上下文呈现挑战；平台规则由脚本处理。
-                let _ = crate::account_login::run_login_script_value(
-                    state,
-                    &response.session,
-                    &references,
-                    true,
-                )
-                .await;
-            }
-        }
+    if manifest
+        .extra
+        .get("login_detection")
+        .is_some_and(|detection| detection.get("context_file").is_some())
+    {
+        // 新窗口可能还在导航，复用登录检测的有限重试，让插件有机会呈现验证。
+        // 此处不确认验证成功，仍由用户在接管窗口完成。
+        let _ = crate::account_login::verify_browser_session_login(state, &response.session).await;
     }
     state.store.add_audit_log(
         "account",

@@ -16,7 +16,10 @@ pub(crate) async fn resolve_openai_video_file_refs(
     for reference in &mut request.input_references {
         resolve_ref(file_root, reference, owner_hash).await?;
     }
-    if let Some(reference) = request.extra.get_mut("video_reference") {
+    for field in ["video_reference", "audio_reference"] {
+        let Some(reference) = request.extra.get_mut(field) else {
+            continue;
+        };
         if let Some(id) = reference["file_id"].as_str() {
             let record = crate::file_api::read_record_for_owner(file_root, id, owner_hash)
                 .await

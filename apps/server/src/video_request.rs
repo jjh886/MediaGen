@@ -31,6 +31,7 @@ pub struct OpenAiVideoRequest {
 #[derive(Clone, Debug)]
 pub struct VideoFlowRequest {
     pub ref_video_locals: Vec<String>,
+    pub ref_audio_locals: Vec<String>,
     pub task_id: String,
     pub model_id: String,
     pub model_display_name: String,
@@ -64,9 +65,7 @@ impl OpenAiVideoRequest {
         if self.extra.contains_key("ref_video_locals")
             || self.extra.contains_key("ref_audio_locals")
         {
-            return request_error(
-                "不能提交服务器本地路径，请使用 video_reference.file_id 或 data URL",
-            );
+            return request_error("不能提交服务器本地路径，请使用 file_id 或 data URL");
         }
         if self.model.trim().is_empty() {
             return request_error("model 不能为空");
@@ -188,6 +187,7 @@ impl OpenAiVideoRequest {
     ) -> Result<VideoFlowRequest, ApiError> {
         Ok(VideoFlowRequest {
             ref_video_locals: Vec::new(),
+            ref_audio_locals: Vec::new(),
             task_id,
             model_id: model.model_id.clone(),
             model_display_name: model.display_name.clone(),
@@ -230,6 +230,14 @@ pub(crate) fn validate_video_capabilities(
                 .is_some_and(|m| !m.iter().any(|v| v == "video")))
     {
         return request_error("当前视频模型不支持参考视频");
+    }
+    if request.extra.contains_key("audio_reference")
+        && (capabilities["supports_audio_reference"] != true
+            || !limits
+                .and_then(|c| c["input_modalities"].as_array())
+                .is_some_and(|m| m.iter().any(|v| v == "audio")))
+    {
+        return request_error("当前视频模型不支持参考音频");
     }
     let reference_count = request.reference_urls().len();
     if reference_count > 0

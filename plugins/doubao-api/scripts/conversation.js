@@ -34,27 +34,22 @@ function doubaoMessageId() {
   return host.call('crypto.uuid_v1', { node_base64: doubaoUuidNode }).value
 }
 
-function doubaoPayload(prompt, kind, options = {}) {
-  const id = apiTextUuid()
-  const media = kind === 'image' || kind === 'video'
-  if (media && (typeof options.model !== 'string' || !options.model.trim()))
-    throw new Error('invalid_input: 必须指定具体的豆包生成模型')
-  const thinking = options.reasoning && options.reasoning !== 'none'
+// 新建、续接、媒体任务共用豆包工作协议。调度模型与生成工具的型号分开指定。
+function doubaoPayload(prompt, options = {}) {
   const init = { need_ack_conversation: true }
   const collectionId = options.references?.length ? apiTextUuid() : ''
-  const displayed =
-    kind === 'video'
-      ? '生成视频：' +
-        prompt +
-        (options.ratio && options.ratio !== 'auto' ? '，' + options.ratio : '') +
-        '，' +
-        (options.duration || 5) +
-        's'
-      : kind === 'image'
-        ? '生成图片：' +
-          prompt +
-          (options.ratio && options.ratio !== 'auto' ? '，' + options.ratio : '')
-        : prompt
+  const model = {
+    model_item_key: '9',
+    mode_id: '3',
+    reasoning_effort: options.reasoning === 'none' ? '3' : '4',
+  }
+  const ext = {
+    agent_mode: '1',
+    use_deep_think: '10001',
+    is_finish: '1',
+    conversation_init_option: JSON.stringify(init),
+    commerce_credit_config_enable: '0',
+  }
   const payload = {
     client_meta: {
       local_conversation_id: options.conversationId || doubaoLocalConversationId(),
@@ -80,7 +75,7 @@ function doubaoPayload(prompt, kind, options = {}) {
             meta_info: [],
             append_fields: [],
             content: {
-              text_block: { text: displayed, icon_url: '', icon_url_dark: '', summary: '' },
+              text_block: { text: prompt, icon_url: '', icon_url_dark: '', summary: '' },
               pc_event_block: '',
             },
           },
@@ -94,7 +89,7 @@ function doubaoPayload(prompt, kind, options = {}) {
       is_audio: false,
       answer_with_suggest: false,
       tts_switch: false,
-      need_deep_think: thinking ? 1 : 0,
+      need_deep_think: 10001,
       click_clear_context: false,
       from_suggest: false,
       is_regen: false,
@@ -106,7 +101,7 @@ function doubaoPayload(prompt, kind, options = {}) {
       is_select_text: false,
       resend_for_regen: false,
       scene_type: 0,
-      unique_key: id,
+      unique_key: apiTextUuid(),
       start_seq: 0,
       need_create_conversation: true,
       conversation_init_option: init,
@@ -129,44 +124,31 @@ function doubaoPayload(prompt, kind, options = {}) {
       message_storage_type: 0,
       related_deleted_message_ids: {},
       connector_info_list: [],
+      agent_mode: 1,
+      conversation_mode: 2,
+      conversation_init_ext: model,
       model_config: {
-        model_item_key: media ? '' : '0',
-        model_extra_params: {},
-        ...(!media ? { reasoning_effort: thinking ? 4 : 3 } : {}),
+        model_item_key: model.model_item_key,
+        model_extra_params: { memory_profile: '256k', total_window_size: '256000' },
+        reasoning_effort: Number(model.reasoning_effort),
       },
       aggregate_params: {
         mention_skill_list: '[]',
         mention_plugin_list: '[]',
         mention_ext: '[{}]',
-        conversation_mode: '1',
-        mode_id: media ? '' : '1',
-        model_item_key: media ? '' : '0',
-        agent_mode: media ? '' : '2',
-        reasoning_effort: media ? '' : thinking ? '4' : '3',
         provider_id: '',
+        ...model,
+        conversation_mode: '2',
+        agent_mode: '1',
       },
-      conversation_mode: 1,
-      ...(!media
-        ? {
-            agent_mode: 2,
-            conversation_init_ext: {
-              model_item_key: '0',
-              reasoning_effort: thinking ? '4' : '3',
-              mode_id: '1',
-            },
-          }
-        : {}),
+      ext,
     },
     user_context: [],
     ext: {
-      ...(media
-        ? { answer_with_suggest: '0' }
-        : { agent_mode: '2', use_deep_think: thinking ? '1' : '0' }),
+      ...ext,
       sub_conv_firstmet_type: '1',
       collection_id: collectionId,
-      is_finish: '1',
-      conversation_init_option: JSON.stringify(init),
-      commerce_credit_config_enable: '0',
+      conversation_init_option: JSON.stringify({ project_id: '', ...init }),
     },
   }
   if (options.references?.length)
@@ -175,28 +157,6 @@ function doubaoPayload(prompt, kind, options = {}) {
       message_status: 0,
       content_block: options.references,
     })
-  if (kind === 'image')
-    payload.chat_ability = {
-      ability_type: 3,
-      ability_param: JSON.stringify({
-        ability_type: 1,
-        ability_param: {
-          model: options.model,
-          ratio: options.ratio || 'auto',
-          input_box_content: { user_input_content: prompt, reply_message_format: '生成图片：%s' },
-        },
-      }),
-    }
-  if (kind === 'video')
-    payload.chat_ability = {
-      ability_type: 17,
-      ability_param: JSON.stringify({
-        ratio: options.ratio || 'auto',
-        model: options.model,
-        duration: options.duration || 5,
-        input_box_content: { user_input_content: prompt, reply_message_format: '生成视频：%s' },
-      }),
-    }
   return payload
 }
 
@@ -335,10 +295,6 @@ function doubaoConsume(state, event, onText, session) {
 function doubaoSubmit(session, payload, onText, onEvent) {
   const state = doubaoStreamState()
   state.conversationId = payload.client_meta.conversation_id || ''
-  if (payload.option.need_create_conversation) {
-    doubaoInitializeConversation(session, payload)
-    doubaoRememberConversationMode(session, payload.option.need_deep_think === 1)
-  }
   host.checkpoint({
     ...host.checkpoint(),
     phase: 'submitting',
@@ -359,7 +315,7 @@ function doubaoSubmit(session, payload, onText, onEvent) {
       'http.sse_request',
       {
         ...request,
-        timeout_ms: 10800000,
+        timeout_ms: onText ? 10800000 : 900000,
         include_sse_metadata: true,
         include_http_metadata: true,
         collect_body: true,
@@ -387,15 +343,7 @@ function doubaoSubmit(session, payload, onText, onEvent) {
   }
   if (!state.finished) throw new Error('generation_incomplete: 豆包事件流提前结束')
   if (!state.conversationId) throw new Error('PROVIDER_SUBMISSION_UNKNOWN: 豆包未返回会话编号')
-  doubaoSyncConversation(session, state.conversationId, payload.option.need_deep_think === 1)
   return state
-}
-
-function doubaoConfirmationPayload(conversation, kind) {
-  return doubaoContinuationPayload(
-    conversation,
-    '确认，按上述参数直接生成' + (kind === 'image' ? '图片' : '视频') + '。'
-  )
 }
 
 function doubaoContinuationPayload(conversation, prompt, options = {}) {
@@ -405,7 +353,7 @@ function doubaoContinuationPayload(conversation, prompt, options = {}) {
     !Number.isSafeInteger(Number(conversation.latest_index))
   )
     throw new Error('invalid_response: 豆包原会话缺少继续生成所需信息')
-  const payload = doubaoPayload(prompt, 'text', {
+  const payload = doubaoPayload(prompt, {
     ...options,
     conversationId: String(conversation.conversation_id),
   })
@@ -415,31 +363,25 @@ function doubaoContinuationPayload(conversation, prompt, options = {}) {
     last_section_id: String(conversation.last_section_id),
     last_message_index: Number(conversation.latest_index),
   })
-  const task = {
-    runtime_type: 0,
-    agent_task_param: {},
-    agent_task_param_change: {
-      runtime_changed: false,
-      device_changed: false,
-      sandbox_auth_type_changed: false,
-    },
-    project_id: '',
-    need_modify_conversation: false,
-  }
+  payload.option.need_create_conversation = false
   delete payload.option.conversation_init_option
   delete payload.option.conversation_init_ext
-  delete payload.option.conversation_mode
-  payload.option.need_create_conversation = false
-  payload.option.general_task_param = task
-  payload.option.aggregate_params.conversation_mode = ''
+  delete payload.option.ext.conversation_init_option
   delete payload.ext.sub_conv_firstmet_type
   delete payload.ext.conversation_init_option
-  payload.ext.general_task_param = JSON.stringify(task)
   return payload
 }
 
+function doubaoBlockCreations(block) {
+  const content = block?.content
+  const cards = content?.rich_media_layout_block?.media
+  const creations = content?.creation_block?.creations
+  return [
+    ...(Array.isArray(creations) ? creations : []),
+    ...(Array.isArray(cards) ? cards.map((m) => m?.creation) : []),
+  ].filter((c) => c?.image || c?.video)
+}
+
 function doubaoCreations(state) {
-  return Object.values(state.blocks).flatMap(
-    (block) => block.content?.creation_block?.creations || []
-  )
+  return Object.values(state.blocks).flatMap(doubaoBlockCreations)
 }

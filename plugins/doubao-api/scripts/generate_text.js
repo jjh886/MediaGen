@@ -49,7 +49,7 @@ function main(ctx) {
           apiTextBuildResponsesPrompt(request),
           options
         )
-      } else payload = doubaoPayload(apiTextBuildResponsesPrompt(request), 'text', options)
+      } else payload = doubaoPayload(apiTextBuildResponsesPrompt(request), options)
       const state = doubaoSubmit(
         session,
         payload,

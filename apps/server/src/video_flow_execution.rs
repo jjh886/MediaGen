@@ -27,36 +27,23 @@ pub(crate) async fn prepare_video_flow_request(
     }
     let mut request = body.to_flow_request(task_id, model, reference_dataurls, vec![])?;
     let mut files = Vec::new();
-    if let Some(reference) = body.extra.get("video_reference") {
-        if !reference.is_object() {
-            return Err((400, "invalid_request", "video_reference 必须是对象".into()));
+    for (field, target) in [
+        ("video_reference", &mut request.ref_video_locals),
+        ("audio_reference", &mut request.ref_audio_locals),
+    ] {
+        let Some(reference) = request.extra.as_object_mut().and_then(|m| m.remove(field)) else {
+            continue;
+        };
+        match save_media_reference(field, reference, caps).await {
+            Ok(path) => {
+                target.push(path.clone());
+                files.push(path);
+            }
+            Err(error) => {
+                crate::image_assets::cleanup_temp_files(&files).await;
+                return Err(error);
+            }
         }
-        let mut part = reference.clone();
-        part["type"] = serde_json::json!("input_file");
-        let (mime, bytes) = crate::protocol_attachments::decode(&part)
-            .map_err(|message| (400, "invalid_request", message))?
-            .ok_or((400, "invalid_request", "参考视频内容缺失".into()))?;
-        if !matches!(mime.as_str(), "video/mp4" | "video/quicktime") {
-            return Err((400, "invalid_request", "参考视频仅支持 MP4 或 MOV".into()));
-        }
-        crate::protocol_attachments::validate_size(caps, &mime, bytes.len() as u64)
-            .map_err(|m| (400, "attachment_limit_exceeded", m))?;
-        let ext = if mime == "video/mp4" { "mp4" } else { "mov" };
-        let path = std::env::temp_dir().join(format!(
-            "mediagen-reference-{}.{}",
-            uuid::Uuid::new_v4(),
-            ext
-        ));
-        crate::account_login_credentials::write_private_file(&path, &bytes)
-            .await
-            .map_err(|_| (500, "attachment_failed", "保存参考视频失败".into()))?;
-        let path = path.to_string_lossy().into_owned();
-        request.ref_video_locals.push(path.clone());
-        files.push(path);
-        request
-            .extra
-            .as_object_mut()
-            .map(|extra| extra.remove("video_reference"));
     }
     let locals = fetch_ref_images_as_local_files(&request.ref_image_dataurls, proxy_url).await;
     files.extend(locals.iter().cloned());
@@ -66,6 +53,38 @@ pub(crate) async fn prepare_video_flow_request(
     }
     request.ref_image_locals = locals;
     Ok((request, files))
+}
+
+async fn save_media_reference(
+    field: &str,
+    mut part: Value,
+    caps: &Value,
+) -> Result<String, crate::media_execution::ApiError> {
+    if !part.is_object() {
+        return Err((400, "invalid_request", format!("{field} 必须是对象")));
+    }
+    part["type"] = serde_json::json!("input_file");
+    let (mime, bytes) = crate::protocol_attachments::decode(&part)
+        .map_err(|message| (400, "invalid_request", message))?
+        .ok_or((400, "invalid_request", format!("{field} 内容缺失")))?;
+    let ext = match (field, mime.as_str()) {
+        ("video_reference", "video/mp4") => "mp4",
+        ("video_reference", "video/quicktime") => "mov",
+        ("audio_reference", "audio/wav" | "audio/x-wav") => "wav",
+        ("audio_reference", "audio/mpeg" | "audio/mp3") => "mp3",
+        ("audio_reference", _) => {
+            return Err((400, "invalid_request", "参考音频仅支持 WAV 或 MP3".into()))
+        }
+        _ => return Err((400, "invalid_request", "参考视频仅支持 MP4 或 MOV".into())),
+    };
+    crate::protocol_attachments::validate_size(caps, &mime, bytes.len() as u64)
+        .map_err(|m| (400, "attachment_limit_exceeded", m))?;
+    let path =
+        std::env::temp_dir().join(format!("mediagen-reference-{}.{ext}", uuid::Uuid::new_v4()));
+    crate::account_login_credentials::write_private_file(&path, &bytes)
+        .await
+        .map_err(|_| (500, "attachment_failed", "保存参考素材失败".into()))?;
+    Ok(path.to_string_lossy().into_owned())
 }
 
 /// Rust 只选择通用执行器；任何平台协议都由对应插件 flow 提供。

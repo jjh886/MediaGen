@@ -3,6 +3,30 @@
   "adapter_mode": "api",
   "failure_strategy": [
     {
+      "contains_any": ["work_permission_denied"],
+      "category": "permission_denied",
+      "retry_action": "fail",
+      "usage_consumed": true
+    },
+    {
+      "contains_any": ["work_media_incomplete"],
+      "category": "generation_incomplete",
+      "retry_action": "fail",
+      "usage_consumed": true
+    },
+    {
+      "contains_any": ["insufficient_quota"],
+      "category": "insufficient_quota",
+      "retry_action": "failover",
+      "usage_consumed": false
+    },
+    {
+      "contains_any": ["account_permission_denied"],
+      "category": "permission_denied",
+      "retry_action": "failover",
+      "usage_consumed": false
+    },
+    {
       "contains_any": ["account_model_unavailable"],
       "category": "account_model_unavailable",
       "retry_action": "failover",
@@ -59,7 +83,6 @@
         "image generations requests",
         "limit resets in",
         "usage limit",
-        "insufficient_quota",
         "limit exceeded"
       ],
       "category": "quota_exhausted",
@@ -96,9 +119,9 @@
   "registration": {
     "enabled": false
   },
-  "version": "2.2.7",
+  "version": "2.6.0",
   "platform_id": "doubao-api",
-  "display_name": "豆包",
+  "display_name": "豆包工作",
   "sort_order": 50,
   "login_url": "https://www.doubao.com/chat/",
   "workspace_url": "https://www.doubao.com/chat/",
@@ -125,6 +148,7 @@
     ],
     "network_hosts": [
       "doubao.com",
+      "aka.doubaocdn.com",
       "vodupload.com",
       "byteimg.com",
       "doubaopic.com",
@@ -161,26 +185,20 @@
   "models": [
     {
       "model_id": "doubao-api-text",
-      "display_name": "豆包 文本",
+      "display_name": "豆包工作 文本",
       "task_kind": "text",
       "capabilities": {
         "pricing": {
           "status": "unavailable",
           "reference_only": true,
-          "source": "https://www.doubao.com/legal/ey01",
-          "note": "网页套餐，未查到该对话路由独立单价。"
+          "source": "https://www.doubao.com/",
+          "note": "使用豆包工作订阅。模型权限以实际调用为准，工作会话本身也可能计费。"
         },
         "attachment_limits": {
           "max_files": null,
           "file_bytes": null,
-          "source": "https://lf-flow-web-cdn.doubao.com/obj/flow-doubao/doubao/chat/static/js/chat.21b19f3477.js",
-          "note": "网页聊天框默认每次 10 个，单文件 100 MiB、单图 20 MiB。实际账号配置可覆盖默认值。",
-          "web_defaults": {
-            "file_bytes": 104857600,
-            "image_bytes": 20971520,
-            "max_files": 10,
-            "max_reference_images": 10
-          }
+          "source": "https://www.doubao.com/",
+          "note": "工作模式附件限制以当前账号为准。"
         },
         "reasoning": {
           "efforts": ["none", "standard"],
@@ -230,32 +248,50 @@
       }
     },
     {
-      "model_id": "doubao-api-seedream-5-pro",
-      "account_model": "doubao-api-seedream-5-pro",
-      "display_name": "Seedream 5.0 Pro",
+      "model_id": "seedream-5-5",
+      "account_model": "seedream-5-5",
+      "display_name": "Seedream 5.5（豆包工作）",
       "task_kind": "image",
       "capabilities": {
         "pricing": {
+          "status": "unavailable",
           "reference_only": true,
-          "source": "https://docs.volcengine.com/docs/ark/agent-plan-personal-afp-credits-billing-rules?lang=zh",
-          "currency": "AFP",
-          "unit": "image",
-          "rates": {
-            "first_input": 0,
-            "additional_input": 10,
-            "output_up_to_2.61MP": 150,
-            "output_above_2.61MP": 300,
-            "layer_output_up_to_2.61MP": 75,
-            "layer_output_above_2.61MP": 150
-          },
-          "note": "火山方舟 Agent Plan 参考积分。 当前账号通道的独立单价未公布，此处为官方其他计费通道参考价。",
-          "status": "reference_only"
+          "source": "https://www.doubao.com/",
+          "note": "使用豆包工作订阅。模型权限以实际调用为准，工作会话本身也可能计费。"
         },
         "attachment_limits": {
           "max_files": null,
           "file_bytes": null,
-          "source": "https://www.doubao.com/chat/",
-          "note": "以网页账号与所选模式为准。"
+          "source": "https://www.doubao.com/",
+          "note": "仅支持图片参考，数量以账号权限为准。"
+        },
+        "file_extensions": ["png", "jpg", "jpeg", "webp"],
+        "reasoning": {
+          "efforts": []
+        },
+        "input_types": ["text", "image"],
+        "input_modalities": ["text", "image"],
+        "output_modalities": ["image"],
+        "streaming": false
+      }
+    },
+    {
+      "model_id": "doubao-api-seedream-5-pro",
+      "account_model": "doubao-api-seedream-5-pro",
+      "display_name": "Seedream 5.0 Pro（豆包工作）",
+      "task_kind": "image",
+      "capabilities": {
+        "pricing": {
+          "status": "unavailable",
+          "reference_only": true,
+          "source": "https://www.doubao.com/",
+          "note": "使用豆包工作订阅。模型权限以实际调用为准，工作会话本身也可能计费。"
+        },
+        "attachment_limits": {
+          "max_files": null,
+          "file_bytes": null,
+          "source": "https://www.doubao.com/",
+          "note": "仅支持图片参考，数量以账号权限为准。"
         },
         "file_extensions": ["png", "jpg", "jpeg", "webp"],
         "reasoning": {
@@ -270,23 +306,20 @@
     {
       "model_id": "doubao-api-seedream-5-flash",
       "account_model": "doubao-api-seedream-5-flash",
-      "display_name": "Seedream 5.0 Flash",
+      "display_name": "Seedream 5.0 Flash（豆包工作）",
       "task_kind": "image",
       "capabilities": {
         "pricing": {
+          "status": "unavailable",
           "reference_only": true,
-          "source": "https://docs.volcengine.com/docs/ark/agent-plan-personal-afp-credits-billing-rules?lang=zh",
-          "currency": "AFP",
-          "unit": "image",
-          "output": 60,
-          "note": "火山方舟 Agent Plan 参考积分。 当前账号通道的独立单价未公布，此处为官方其他计费通道参考价。",
-          "status": "reference_only"
+          "source": "https://www.doubao.com/",
+          "note": "使用豆包工作订阅。模型权限以实际调用为准，工作会话本身也可能计费。"
         },
         "attachment_limits": {
           "max_files": null,
           "file_bytes": null,
-          "source": "https://www.doubao.com/chat/",
-          "note": "以网页账号与所选模式为准。"
+          "source": "https://www.doubao.com/",
+          "note": "仅支持图片参考，数量以账号权限为准。"
         },
         "file_extensions": ["png", "jpg", "jpeg", "webp"],
         "reasoning": {
@@ -299,145 +332,195 @@
       }
     },
     {
-      "model_id": "doubao-api-seedance-2-5",
-      "account_model": "doubao-api-seedance-2-5",
-      "display_name": "Seedance 2.5",
+      "model_id": "seedance-2-6",
+      "account_model": "seedance-2-6",
+      "display_name": "Seedance 2.6（豆包工作）",
       "task_kind": "video",
       "capabilities": {
         "pricing": {
+          "status": "unavailable",
           "reference_only": true,
-          "source": "https://www.volcengine.com/product/doubao",
-          "currency": "CNY",
-          "unit": "1M video tokens",
-          "rates": {
-            "480p_720p_without_video": 70,
-            "480p_720p_with_video": 42,
-            "1080p_without_video": 77,
-            "1080p_with_video": 46
-          },
-          "note": "方舟 API 刊例；可用输入和分辨率以豆包网页为准。 当前账号通道的独立单价未公布，此处为官方其他计费通道参考价。",
-          "status": "reference_only"
+          "source": "https://www.doubao.com/",
+          "note": "使用豆包工作订阅。模型权限以实际调用为准，工作会话本身也可能计费。"
         },
         "attachment_limits": {
           "max_files": null,
           "file_bytes": null,
-          "source": "https://www.doubao.com/chat/",
-          "note": "参考视频数量与时长由网页模型选择器返回。"
+          "source": "https://www.doubao.com/",
+          "note": "可附参考图、一条参考音频和一条参考视频。实际组合以豆包工作校验为准。",
+          "max_reference_videos": 1
         },
-        "file_extensions": ["png", "jpg", "jpeg", "webp"],
+        "file_extensions": ["png", "jpg", "jpeg", "webp", "mp3", "wav", "mp4", "mov"],
         "reasoning": {
           "efforts": []
         },
-        "input_types": ["text", "image"],
-        "input_modalities": ["text", "image"],
+        "input_types": ["text", "image", "audio", "video"],
+        "input_modalities": ["text", "image", "audio", "video"],
         "output_modalities": ["video"],
-        "streaming": false
+        "streaming": false,
+        "parameter_values": {
+          "resolution": ["720p"]
+        }
+      }
+    },
+    {
+      "model_id": "seedance-2-6-flash",
+      "account_model": "seedance-2-6-flash",
+      "display_name": "Seedance 2.6 Flash（豆包工作）",
+      "task_kind": "video",
+      "capabilities": {
+        "pricing": {
+          "status": "unavailable",
+          "reference_only": true,
+          "source": "https://www.doubao.com/",
+          "note": "使用豆包工作订阅。模型权限以实际调用为准，工作会话本身也可能计费。"
+        },
+        "attachment_limits": {
+          "max_files": null,
+          "file_bytes": null,
+          "source": "https://www.doubao.com/",
+          "note": "可附参考图、一条参考音频和一条参考视频。实际组合以豆包工作校验为准。",
+          "max_reference_videos": 1
+        },
+        "file_extensions": ["png", "jpg", "jpeg", "webp", "mp3", "wav", "mp4", "mov"],
+        "reasoning": {
+          "efforts": []
+        },
+        "input_types": ["text", "image", "audio", "video"],
+        "input_modalities": ["text", "image", "audio", "video"],
+        "output_modalities": ["video"],
+        "streaming": false,
+        "parameter_values": {
+          "resolution": ["720p"]
+        }
+      }
+    },
+    {
+      "model_id": "doubao-api-seedance-2-5",
+      "account_model": "doubao-api-seedance-2-5",
+      "display_name": "Seedance 2.5（豆包工作）",
+      "task_kind": "video",
+      "capabilities": {
+        "pricing": {
+          "status": "unavailable",
+          "reference_only": true,
+          "source": "https://www.doubao.com/",
+          "note": "使用豆包工作订阅。模型权限以实际调用为准，工作会话本身也可能计费。"
+        },
+        "attachment_limits": {
+          "max_files": null,
+          "file_bytes": null,
+          "source": "https://www.doubao.com/",
+          "note": "可附参考图、一条参考音频和一条参考视频。实际组合以豆包工作校验为准。",
+          "max_reference_videos": 1
+        },
+        "file_extensions": ["png", "jpg", "jpeg", "webp", "mp3", "wav", "mp4", "mov"],
+        "reasoning": {
+          "efforts": []
+        },
+        "input_types": ["text", "image", "audio", "video"],
+        "input_modalities": ["text", "image", "audio", "video"],
+        "output_modalities": ["video"],
+        "streaming": false,
+        "parameter_values": {
+          "resolution": ["720p"]
+        }
       }
     },
     {
       "model_id": "doubao-api-seedance-2",
       "account_model": "doubao-api-seedance-2",
-      "display_name": "Seedance 2.0",
+      "display_name": "Seedance 2.0（豆包工作）",
       "task_kind": "video",
       "capabilities": {
         "pricing": {
+          "status": "unavailable",
           "reference_only": true,
-          "source": "https://www.volcengine.com/product/doubao",
-          "currency": "CNY",
-          "unit": "1M video tokens",
-          "rates": {
-            "480p_720p_without_video": 46,
-            "480p_720p_with_video": 28,
-            "1080p_without_video": 51,
-            "1080p_with_video": 31,
-            "4k_without_video": 26,
-            "4k_with_video": 16
-          },
-          "note": "方舟 API 刊例；可用输入和分辨率以豆包网页为准。 当前账号通道的独立单价未公布，此处为官方其他计费通道参考价。",
-          "status": "reference_only"
+          "source": "https://www.doubao.com/",
+          "note": "使用豆包工作订阅。模型权限以实际调用为准，工作会话本身也可能计费。"
         },
         "attachment_limits": {
           "max_files": null,
           "file_bytes": null,
-          "source": "https://www.doubao.com/chat/",
-          "note": "参考视频数量与时长由网页模型选择器返回。"
+          "source": "https://www.doubao.com/",
+          "note": "可附参考图、一条参考音频和一条参考视频。实际组合以豆包工作校验为准。",
+          "max_reference_videos": 1
         },
-        "file_extensions": ["png", "jpg", "jpeg", "webp"],
+        "file_extensions": ["png", "jpg", "jpeg", "webp", "mp3", "wav", "mp4", "mov"],
         "reasoning": {
           "efforts": []
         },
-        "input_types": ["text", "image"],
-        "input_modalities": ["text", "image"],
+        "input_types": ["text", "image", "audio", "video"],
+        "input_modalities": ["text", "image", "audio", "video"],
         "output_modalities": ["video"],
-        "streaming": false
+        "streaming": false,
+        "parameter_values": {
+          "resolution": ["720p"]
+        }
       }
     },
     {
       "model_id": "doubao-api-seedance-2-fast",
       "account_model": "doubao-api-seedance-2-fast",
-      "display_name": "Seedance 2.0 Fast",
+      "display_name": "Seedance 2.0 Fast（豆包工作）",
       "task_kind": "video",
       "capabilities": {
         "pricing": {
+          "status": "unavailable",
           "reference_only": true,
-          "source": "https://www.volcengine.com/product/doubao",
-          "currency": "CNY",
-          "unit": "1M video tokens",
-          "rates": {
-            "480p_720p_without_video": 37,
-            "480p_720p_with_video": 22
-          },
-          "note": "方舟 API 刊例；可用输入和分辨率以豆包网页为准。 当前账号通道的独立单价未公布，此处为官方其他计费通道参考价。",
-          "status": "reference_only"
+          "source": "https://www.doubao.com/",
+          "note": "使用豆包工作订阅。模型权限以实际调用为准，工作会话本身也可能计费。"
         },
         "attachment_limits": {
           "max_files": null,
           "file_bytes": null,
-          "source": "https://www.doubao.com/chat/",
-          "note": "参考视频数量与时长由网页模型选择器返回。"
+          "source": "https://www.doubao.com/",
+          "note": "可附参考图、一条参考音频和一条参考视频。实际组合以豆包工作校验为准。",
+          "max_reference_videos": 1
         },
-        "file_extensions": ["png", "jpg", "jpeg", "webp", "mp4", "mov"],
+        "file_extensions": ["png", "jpg", "jpeg", "webp", "mp3", "wav", "mp4", "mov"],
         "reasoning": {
           "efforts": []
         },
-        "input_types": ["text", "image", "video"],
-        "input_modalities": ["text", "image", "video"],
+        "input_types": ["text", "image", "audio", "video"],
+        "input_modalities": ["text", "image", "audio", "video"],
         "output_modalities": ["video"],
-        "streaming": false
+        "streaming": false,
+        "parameter_values": {
+          "resolution": ["720p"]
+        }
       }
     },
     {
       "model_id": "doubao-api-seedance-2-mini",
       "account_model": "doubao-api-seedance-2-mini",
-      "display_name": "Seedance 2.0 Mini",
+      "display_name": "Seedance 2.0 Mini（豆包工作）",
       "task_kind": "video",
       "capabilities": {
         "pricing": {
+          "status": "unavailable",
           "reference_only": true,
-          "source": "https://www.volcengine.com/product/doubao",
-          "currency": "CNY",
-          "unit": "1M video tokens",
-          "rates": {
-            "480p_720p_without_video": 23,
-            "480p_720p_with_video": 14
-          },
-          "note": "方舟 API 刊例；可用输入和分辨率以豆包网页为准。 当前账号通道的独立单价未公布，此处为官方其他计费通道参考价。",
-          "status": "reference_only"
+          "source": "https://www.doubao.com/",
+          "note": "使用豆包工作订阅。模型权限以实际调用为准，工作会话本身也可能计费。"
         },
         "attachment_limits": {
           "max_files": null,
           "file_bytes": null,
-          "source": "https://www.doubao.com/chat/",
-          "note": "参考视频数量与时长由网页模型选择器返回。"
+          "source": "https://www.doubao.com/",
+          "note": "可附参考图、一条参考音频和一条参考视频。实际组合以豆包工作校验为准。",
+          "max_reference_videos": 1
         },
-        "file_extensions": ["png", "jpg", "jpeg", "webp"],
+        "file_extensions": ["png", "jpg", "jpeg", "webp", "mp3", "wav", "mp4", "mov"],
         "reasoning": {
           "efforts": []
         },
-        "input_types": ["text", "image"],
-        "input_modalities": ["text", "image"],
+        "input_types": ["text", "image", "audio", "video"],
+        "input_modalities": ["text", "image", "audio", "video"],
         "output_modalities": ["video"],
-        "streaming": false
+        "streaming": false,
+        "parameter_values": {
+          "resolution": ["720p"]
+        }
       }
     }
   ],
@@ -512,6 +595,7 @@
             "history.js",
             "upload.js",
             "media_options.js",
+            "work_media.js",
             "generate_image.js"
           ],
           "timeout_ms": 14400000,
@@ -538,6 +622,7 @@
             "upload.js",
             "media_options.js",
             "video_upload.js",
+            "work_media.js",
             "generate_video.js"
           ],
           "timeout_ms": 14400000,
@@ -549,20 +634,7 @@
       "steps": [
         {
           "action": "plugin.run_js",
-          "script_files": [
-            "@shared/api_session.js",
-            "@shared/api_text_attachments.js",
-            "@shared/api_text_responses.js",
-            "auth.js",
-            "signing_transport.js",
-            "signing_environment.js",
-            "signing.js",
-            "passport.js",
-            "lifecycle.js",
-            "conversation.js",
-            "media_options.js",
-            "list_models.js"
-          ]
+          "script_files": ["@shared/api_session.js", "media_options.js", "list_models.js"]
         }
       ]
     },
@@ -634,7 +706,8 @@
     "max_duration_seconds": 30,
     "output_format": "mp4",
     "supports_video_reference": true,
-    "min_duration_seconds": 4
+    "min_duration_seconds": 4,
+    "supports_audio_reference": true
   },
   "task_recovery": {
     "media_types": ["text", "image", "video"],

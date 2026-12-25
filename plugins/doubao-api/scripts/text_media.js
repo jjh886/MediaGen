@@ -1,4 +1,4 @@
-// 对话中的媒体仍由普通文本请求触发；依据平台的媒体区块/生成回执展示状态。
+// 豆包工作可以先回复任务已受理，再通过另一条消息返回成品。
 function doubaoTextMediaState() {
   return {
     pending: '',
@@ -19,6 +19,12 @@ function doubaoTextMediaEvent(session, state, writer, stream, event) {
     if (data.meta.message_id) state.reply_message_ids.push(data.meta.message_id)
     if (data.content?.ext?.use_creation === '1') state.creation_route = true
   }
+  if (
+    Object.values(stream.blocks).some((block) =>
+      ['video_generation', 'image_gen'].includes(block.content?.generic_tool_block?.tool_name)
+    )
+  )
+    state.creation_route = true
   doubaoTextMediaBlocks(state, writer, stream.blocks)
   doubaoTextPendingMedia(state, writer, stream.text)
   if (state.pending) host.checkpoint({ ...host.checkpoint(), media_kind: state.pending })
@@ -57,9 +63,7 @@ function doubaoTextMediaBlocks(state, writer, blocks) {
     const title = thought.content?.thinking_block?.title || ''
     if (texts || title) apiTextUpdateReasoning(writer, thought.block_id, texts || title, false)
   }
-  for (const creation of Object.values(blocks).flatMap(
-    (block) => block.content?.creation_block?.creations || []
-  )) {
+  for (const creation of Object.values(blocks).flatMap(doubaoBlockCreations)) {
     const kind = creation.video ? 'video' : creation.image ? 'image' : ''
     if (!kind) continue
     state.pending = kind
@@ -95,8 +99,8 @@ function doubaoCompleteTextMedia(session, state, writer, conversationId, creatio
     if (!kind || !key || state.completed[key]) continue
     const id = doubaoTextMediaOutputId(state, creation)
     if (kind === 'image') {
-      const raw = creation.image?.image_ori_raw
-      if (!raw?.url || Number(creation.image.status) === 3) continue
+      if (!creation.image?.image_ori_raw?.url || Number(creation.image.status) === 3) continue
+      const raw = doubaoOriginalImage(session, creation)
       const result = apiSessionRequireOk(
         host.call('http.request', {
           method: 'GET',
@@ -178,9 +182,7 @@ function doubaoWaitForTextMedia(session, state, writer, conversationId) {
       apiTextFeedResponseText(writer, text.slice(writer.text.length))
     doubaoTextPendingMedia(state, writer, text)
     doubaoTextMediaBlocks(state, writer, blocks)
-    const creations = Object.values(blocks).flatMap(
-      (block) => block.content?.creation_block?.creations || []
-    )
+    const creations = Object.values(blocks).flatMap(doubaoBlockCreations)
     if (creations.some((creation) => Number(creation.image?.status) === 3))
       throw new Error('content_policy_refusal: 豆包未通过图片内容审核')
     const count = doubaoCompleteTextMedia(session, state, writer, conversationId, creations)
@@ -201,9 +203,10 @@ function doubaoWaitForTextMedia(session, state, writer, conversationId) {
     if (
       state.pending &&
       !creations.length &&
-      doubaoConfirmMediaIfRequested(session, conversationId, state.pending, replies)
+      replies.some((r) => r.ext?.is_finish === '1') &&
+      /请确认|确认后|是否生成|生成失败|未生成|订阅专属/.test(text)
     )
-      continue
+      throw new Error('work_media_incomplete: 豆包工作未生成媒体，请查看原会话')
     if (
       creations.some(
         (creation) =>

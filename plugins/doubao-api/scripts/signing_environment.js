@@ -283,6 +283,7 @@ function doubaoSecurityRuntime(input) {
   document.location = scope.location
   // 每次只读取当前资源注册的模块，避免复用其他账号/旧版本的全局入口。
   scope.__LOADABLE_LOADED_CHUNKS__ = []
+  scope.rspackChunkapp_flow_chat = []
   delete scope.bdms
   ;(0, eval)(input.sdk)
   if (!scope.bdms?.init) doubaoInitializeSecurityModule(scope)
@@ -313,7 +314,7 @@ function doubaoSecurityRuntime(input) {
 // 模块 ID 是构建产物（旧版 ISb，新版 Pf），不能作为稳定协议写死。
 function doubaoInitializeSecurityModule(scope) {
   const modules = Object.create(null)
-  for (const chunk of scope.__LOADABLE_LOADED_CHUNKS__ || []) {
+  for (const chunk of [...scope.rspackChunkapp_flow_chat, ...scope.__LOADABLE_LOADED_CHUNKS__]) {
     if (chunk?.[1] && typeof chunk[1] === 'object') Object.assign(modules, chunk[1])
   }
   const entries = Object.keys(modules).filter(
@@ -323,6 +324,13 @@ function doubaoInitializeSecurityModule(scope) {
   )
   if (entries.length !== 1) throw new Error('invalid_response: 豆包安全 SDK 初始化模块无法唯一确定')
   const cache = Object.create(null)
+  // Rspack 将浏览器版 process 放到了公共包中。仅为这个显式导入提供浏览器环境。
+  const entrySource = Function.prototype.toString.call(modules[entries[0]])
+  const processId = entrySource.match(
+    /\bvar process\s*=\s*__webpack_require__\(["']([\w-]+)["']\)/
+  )?.[1]
+  if (processId && !Object.hasOwn(modules, processId))
+    cache[processId] = { exports: { browser: true, versions: {}, env: {} } }
   function requireModule(id) {
     if (Object.hasOwn(cache, id)) return cache[id].exports
     if (typeof modules[id] !== 'function')

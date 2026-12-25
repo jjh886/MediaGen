@@ -126,6 +126,7 @@ export const videoRequest = fields([
     '宽x高；取值见模型能力。豆包默认 1280x720，按尺寸推导比例，不保证精确输出像素。',
   ],
   ['quality', 'string', '否', 'standard', '清晰度等级，按模型能力校验。'],
+  ['resolution', 'string', '否', '720p', '豆包工作视频固定 720p，size 仅决定宽高比。'],
   [
     'input_reference',
     'file | object',
@@ -148,12 +149,21 @@ export const videoRequest = fields([
     '[]',
     'MediaGen 多参考图扩展，每项结构同 input_reference。',
   ],
+  ['audio_reference', 'object（JSON）', '否', '未设置', '参考音频，最多一条 WAV 或 MP3。'],
+  ['audio_reference.file_id', 'string', '音频来源二选一', '—', '同一 API Key 上传的音频文件 ID。'],
+  [
+    'audio_reference.file_data',
+    'string',
+    '音频来源二选一',
+    '—',
+    '音频 Data URL，或搭配 filename 的 Base64。',
+  ],
   [
     'video_reference',
     'object（JSON）',
     '否',
     '未设置',
-    'MediaGen 参考视频扩展；豆包 Seedance 2.0 Fast 支持最多 1 个 MP4/MOV。',
+    '豆包工作最多附带一条 MP4 或 MOV，实际能力由模型决定。',
   ],
   [
     'video_reference.file_id',

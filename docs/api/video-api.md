@@ -15,14 +15,18 @@ export MEDIAGEN_API_KEY="你的 MediaGen API Key"
 
 ## 豆包模型
 
-| model                        | 名称              | 输入                 |
-| ---------------------------- | ----------------- | -------------------- |
-| `doubao-api-seedance-2-5`    | Seedance 2.5      | 文本、图片           |
-| `doubao-api-seedance-2`      | Seedance 2.0      | 文本、图片           |
-| `doubao-api-seedance-2-fast` | Seedance 2.0 Fast | 文本、图片、参考视频 |
-| `doubao-api-seedance-2-mini` | Seedance 2.0 Mini | 文本、图片           |
+| model                        | 名称                           | 输入                   |
+| ---------------------------- | ------------------------------ | ---------------------- |
+| `seedance-2-6`               | Seedance 2.6（豆包工作）       | 文本、图片、音频、视频 |
+| `seedance-2-6-flash`         | Seedance 2.6 Flash（豆包工作） | 文本、图片、音频、视频 |
+| `doubao-api-seedance-2-5`    | Seedance 2.5                   | 文本、图片、音频、视频 |
+| `doubao-api-seedance-2`      | Seedance 2.0                   | 文本、图片、音频、视频 |
+| `doubao-api-seedance-2-fast` | Seedance 2.0 Fast              | 文本、图片、音频、视频 |
+| `doubao-api-seedance-2-mini` | Seedance 2.0 Mini              | 文本、图片、音频、视频 |
 
-插件按当前账号的平台配置检查具体模型、时长及比例，不自动切换到其他模型。以上为豆包网页 API 插件，不需要安装 Doubao Work。
+所有豆包视频型号均按任务新建独立的豆包工作会话，通过内置生成工具提交，按原会话恢复。工作会话即使没有生成视频也可能消耗订阅额度。具体型号需具备相应权限，团队点数和通用视频次数不能证明该权限。无需安装 CLI，不使用画布或方舟。
+
+工作模式可用 `{"model":"seedance-2-6-flash","prompt":"一只蓝色陶瓷杯，旁边树叶轻轻摇动","seconds":4,"size":"1280x720","resolution":"720p"}` 提交。插件在交付前检查回执中的型号和视频规格。旧型号继续使用原来的模型 ID。插件仅在单条任务参数一致且平台给出明确的生成二选一时自动确认。预估工具不可用时也可能消耗订阅点数。遇到素材缺失、额外付款或规格变更需要人工处理。
 
 ## 创建视频
 
@@ -32,11 +36,13 @@ export MEDIAGEN_API_KEY="你的 MediaGen API Key"
 | ------------------ | -------------- | ---- | ----------------------------------------------------------------------------------- |
 | `model`            | string         | 是   | 上表中的模型 ID，或模型目录中的其他视频模型                                         |
 | `prompt`           | string         | 是   | 最多 32000 字符                                                                     |
-| `seconds`          | integer/string | 否   | 豆包默认 10；插件总范围为 4–30 秒，具体模型的范围及步长仍由平台校验                 |
+| `seconds`          | integer/string | 否   | 豆包默认 10 秒。2.0 Fast 支持 4–15 秒，其他型号在 4–30 秒内由平台校验               |
 | `size`             | string         | 否   | 豆包默认 `1280x720`，格式为正整数 `宽x高`，用于推导比例，不保证精确输出像素         |
 | `quality`          | string         | 否   | 默认 `standard`；当前豆包插件不使用此字段选择清晰度                                 |
+| `resolution`       | string         | 否   | 豆包工作视频只接受 `720p`（默认）。指定其他清晰度会在发起工作会话前被拒绝。         |
 | `input_reference`  | object/文件    | 否   | 参考图：JSON `{file_id}`、`{image_url}`，或 multipart 图片文件                      |
 | `input_references` | array<object>  | 否   | 多图扩展，每项结构同 `input_reference`；multipart 使用重复字段 `input_references[]` |
+| `audio_reference`  | object         | 否   | 仅 JSON，单条 WAV 或 MP3，可传 `{file_id}` 或 `{filename, file_data}`。             |
 | `video_reference`  | object         | 否   | 仅 JSON，参考视频扩展；使用 `{file_id}` 或 `{filename, file_data}`                  |
 | `user`             | string         | 否   | 终端用户标识                                                                        |
 
@@ -49,9 +55,10 @@ curl "$BASE_URL/v1/videos" \
   -H "Authorization: Bearer $MEDIAGEN_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "doubao-api-seedance-2-5",
+    "model": "doubao-api-seedance-2-fast",
     "prompt": "云层缓慢流过山谷，镜头平稳向前推进",
-    "seconds": "10",
+    "seconds": "4",
+    "resolution": "720p",
     "size": "1280x720"
   }'
 ```
@@ -62,10 +69,10 @@ curl "$BASE_URL/v1/videos" \
 {
   "id": "video_example",
   "object": "video",
-  "model": "doubao-api-seedance-2-5",
+  "model": "doubao-api-seedance-2-fast",
   "status": "queued",
   "progress": 0,
-  "seconds": "10",
+  "seconds": "4",
   "size": "1280x720",
   "quality": "standard"
 }
@@ -106,16 +113,18 @@ curl "$BASE_URL/v1/videos" \
   -H "Content-Type: application/json" \
   -d '{
     "model": "doubao-api-seedance-2-fast",
-    "prompt": "参考视频中的运动方式，生成一段海边漫步镜头",
+    "prompt": "参考图1是杯子，参考音频1是敲击声，参考视频1是光影。杯子随敲击声轻晃。",
+    "input_reference": {"file_id":"file_image"},
+    "audio_reference": {"file_id":"file_audio"},
     "seconds": "10",
     "size": "1280x720",
     "video_reference": {"file_id": "file_example"}
   }'
 ```
 
-也可传 `video_reference: {"filename":"reference.mp4","file_data":"data:video/mp4;base64,..."}`。较大文件可以先上传再引用。参考片时长上限由账号所选模型动态校验。
+也可传 `video_reference: {"filename":"reference.mp4","file_data":"data:video/mp4;base64,..."}`。较大文件可以先上传再引用。参考片时长上限由豆包工作校验。
 
-当前不支持直接 multipart 上传参考视频、参考视频远程 URL、服务器本地路径或音频参考。聊天中分析视频应使用 `/v1/responses` 的 `input_file` 或 `/v1/chat/completions` 的 `file`，与此处的视频生成不同。
+参考音视频只接受 JSON，不接受远程 URL 或服务器文件路径。图片、音频和视频分别从 1 开始编号。请在提示词中说明素材用途，插件会补齐工具名、型号和生成规格。聊天中分析视频应使用 `/v1/responses` 的 `input_file` 或 `/v1/chat/completions` 的 `file`，与此处的视频生成不同。
 
 ## 查询、下载和管理
 
@@ -141,8 +150,10 @@ curl "$BASE_URL/v1/videos/$VIDEO_ID/content" \
 
 未完成时下载返回 409。下载接口流式转发视频字节，任务 JSON 不包含视频 Base64。文件与任务均按 API Key 隔离，所有步骤须使用同一 Key。遇到账号验证，需在控制台完成验证；微信通知需预先绑定和配置。
 
-豆包平台生成完成后，创作目录或无水印下载地址可能尚未同步。插件最多等待 5 分钟，每 5 秒查询原视频下载地址并执行账号心跳；此期间本地任务仍可能为 `in_progress`。等待不会重新提交生成。到时仍未就绪则报告 `download_pending`；登录失效或需要人工验证时立即返回相应错误。
+豆包工作可能先回复受理，再通过另一条消息发送视频。插件匹配同一次请求的型号回执和成品卡片，校验规格后读取下载链接。卡片已生成但地址未同步时，最多再等 5 分钟，每 5 秒重新查询原件地址。插件只交付平台标记为无水印的原件，未获授权时报告权限错误。等待不会重新提交生成。到时仍未就绪则报告 `download_pending`；登录失效或需要人工验证时立即返回相应错误。
 
-平台明确返回额度耗尽时报告 `quota_exhausted`，有有效重置时间时错误原因包含 `retry after N seconds`；订阅权限不足报告 `platform_rejected`。这些提示不会作为成功视频结果返回，客户端应检查任务的 `status` 和 `error`。
+上表中的豆包视频模型通过会话生成。团队账号的月度点数和视频剩余次数分别显示，视频次数未区分具体型号，不能用来判断型号权限。
+
+账号额度耗尽时报告 `quota_exhausted`，有有效重置时间时错误原因包含 `retry after N seconds`。当日免费次数用完报告 `insufficient_quota`，订阅权限不足报告 `account_permission_denied`。客户端应检查任务的 `status` 和 `error`。
 
 插件视频结果兼容 `download: {url, authorization: "url"}` 下载描述符与已有 URL 字段。对调用方仍通过 `/v1/videos/{video_id}/content` 下载，账号及 API Key 权限要求保持一致；未支持的下载鉴权方式不会被当作可用结果。

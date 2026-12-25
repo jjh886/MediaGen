@@ -68,10 +68,12 @@ export const guideSections: GuideSection[] = [
         title: '豆包视频模型与参考输入',
         headings: ['模型 ID', '显示名称', '输入'],
         rows: [
-          ['doubao-api-seedance-2-5', 'Seedance 2.5', '文本、图片'],
-          ['doubao-api-seedance-2', 'Seedance 2.0', '文本、图片'],
-          ['doubao-api-seedance-2-fast', 'Seedance 2.0 Fast', '文本、图片、参考视频'],
-          ['doubao-api-seedance-2-mini', 'Seedance 2.0 Mini', '文本、图片'],
+          ['seedance-2-6', 'Seedance 2.6（豆包工作）', '文本、图片、音频、视频'],
+          ['seedance-2-6-flash', 'Seedance 2.6 Flash（豆包工作）', '文本、图片、音频、视频'],
+          ['doubao-api-seedance-2-5', 'Seedance 2.5', '文本、图片、音频、视频'],
+          ['doubao-api-seedance-2', 'Seedance 2.0', '文本、图片、音频、视频'],
+          ['doubao-api-seedance-2-fast', 'Seedance 2.0 Fast', '文本、图片、音频、视频'],
+          ['doubao-api-seedance-2-mini', 'Seedance 2.0 Mini', '文本、图片、音频、视频'],
         ],
       },
       {

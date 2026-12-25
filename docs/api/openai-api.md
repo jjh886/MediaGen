@@ -153,6 +153,8 @@ Codex 文本模型的 `reasoning.effort` 统一支持 `minimal`、`low`、`mediu
 
 请求使用模型目录返回的正式 `model_id`。
 
+豆包插件的文本、图片和视频均通过豆包工作模式提交，沿用原账号登录。图片通过 `POST /v1/images/generations` 调用，`seedream-5-5` 每次只支持一张。原有的 `doubao-api-seedream-5-pro` 和 `doubao-api-seedream-5-flash` 仍可请求 1–4 张。可用 `image_aspect_ratio` 指定比例，像素尺寸由平台决定。视频型号和参数见[视频接口](video-api.md)。图片和视频每次都会新建独立工作会话，使用当前豆包订阅，工作会话本身也可能计费。模型目录不保证账号具备相应权益。豆包图片和视频仅交付平台授权的无水印原件，未获授权会返回权限错误。
+
 Codex 图片模型为 `codex-gpt-image-2.6-flare`、`codex-gpt-image-2.6-sunburst`。模型 `capabilities.pricing` 同步源插件的参考价格，不表示当前账号的实际收费。
 
 Codex 文本请求的 `service_tier` 支持 `auto/default/priority/flex/scale/ultrafast`，兼容 `fast` 并转成 `priority`；其他值返回参数错误，账号是否具有对应服务等级仍由上游判定。

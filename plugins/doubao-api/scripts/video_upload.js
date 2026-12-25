@@ -32,12 +32,11 @@ function doubaoVideoPart(session, store, url, body, contentType, crc) {
   return response.body.data
 }
 
-function doubaoUploadVideoReference(ctx, session, path, messageId, options) {
-  const limit = options?.referenceMedia
-  if (!limit?.max_ref_video_count) throw new Error('invalid_input: 所选豆包模型不支持参考视频')
+function doubaoUploadVideoReference(session, path, messageId, selected) {
+  if (selected.kind !== 'video') throw new Error('invalid_input: 所选豆包模型不支持参考视频')
   const info = host.call('file.inspect_media', { path })
-  if (!info.has_video || !(info.duration > 0) || info.duration > limit.max_ref_video_duration)
-    throw new Error('invalid_input: 参考视频时长超出所选模型限制')
+  if (!info.has_video || !Number.isFinite(info.duration) || !(info.duration > 0))
+    throw new Error('invalid_input: 参考视频无效或时长无法读取')
   const file = host.call('file.read_base64', { path })
   if (!/\.(mp4|mov)$/i.test(path)) throw new Error('invalid_input: 参考视频须为 MP4 或 MOV')
   const md5 = doubaoHex(
@@ -124,16 +123,57 @@ function doubaoUploadVideoReference(ctx, session, path, messageId, options) {
   )
   const video = committed.Results?.[0]
   if (!video?.Vid) throw new Error('upload_failed: 豆包参考视频未完成入库')
+  // VOD 入库只会生成播放标识。工作工具还需要按附件标识登记视频资源。
+  const meta = video.VideoMeta || {}
+  const uri = 'vod://' + prepared.service_id + '/' + video.Vid
+  const identifier = apiTextUuid()
+  const name = '参考视频1.' + path.split('.').pop().toLowerCase()
+  const registered = doubaoRequest(session, '/alice/resource/register', {
+    tenant_id: '4',
+    scene_id: '133',
+    resource_list: [
+      {
+        uri,
+        resource_type: 4,
+        meta: {
+          video_meta: {
+            md5,
+            vid: video.Vid,
+            custom_video_meta: {
+              file_name: name,
+              identifier,
+              size_byte: file.size,
+              duration_ms: Math.round(info.duration * 1000),
+              format: meta.Format,
+              fps: meta.Fps,
+              codec: meta.Codec,
+              height: meta.Height,
+              width: meta.Width,
+              bitrate: meta.Bitrate,
+            },
+          },
+        },
+      },
+    ],
+    extra: JSON.stringify({
+      local_message_id: messageId,
+      device_id: session.auth.protocol_query?.device_id || '',
+      section_id: '',
+      conversation_id: '',
+      bot_id: '7338286299411103781',
+    }),
+  })
+  if (!registered?.[uri]?.resource_id) throw new Error('upload_failed: 豆包未确认参考视频资源登记')
   return {
-    identifier: apiTextUuid(),
+    identifier,
     message_id: messageId,
-    name: String(path).split(/[\\/]/).pop(),
+    name,
     is_video: true,
     size: file.size,
     duration: info.duration,
     md5,
     vid: video.Vid,
-    uri: 'vod://' + prepared.service_id + '/' + video.Vid,
+    uri,
     width: video.VideoMeta?.Width || 0,
     height: video.VideoMeta?.Height || 0,
   }

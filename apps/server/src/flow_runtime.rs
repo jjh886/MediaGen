@@ -108,7 +108,7 @@ pub(crate) fn build_video_flow_context(
         "ref_image_dataurls": input.ref_image_dataurls,
         "generation_options": input.extra,
         "ref_video_locals": input.ref_video_locals,
-        "ref_audio_locals": [],
+        "ref_audio_locals": input.ref_audio_locals,
         "workspace_dir": std::path::Path::new(&account.profile_dir).join("workspaces").join(uuid::Uuid::new_v4().to_string()),
     }))
 }
