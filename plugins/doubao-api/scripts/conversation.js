@@ -136,9 +136,9 @@ function doubaoPayload(prompt, options = {}) {
         reasoning_effort: Number(model.reasoning_effort),
       },
       aggregate_params: {
-        mention_skill_list: '[]',
+        mention_skill_list: options.skillName ? JSON.stringify([options.skillName]) : '[]',
         mention_plugin_list: '[]',
-        mention_ext: '[{}]',
+        mention_ext: options.skillName ? '[{"skill":1}]' : '[{}]',
         provider_id: '',
         ...model,
         conversation_mode: '2',

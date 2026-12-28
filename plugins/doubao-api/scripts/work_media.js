@@ -27,31 +27,33 @@ function doubaoWorkOptions(ctx, selected) {
   return { ...options, duration, resolution }
 }
 
+// 工作模式用正文中的技能链接定位商店条目，用技能名填充请求中的提及列表。
+function doubaoMediaSkill(kind) {
+  const [label, name, id] =
+    kind === 'video'
+      ? ['创意视频', 'doubao-creative-video', '346073090050']
+      : ['创意设计', 'doubao-creative-design', '344492585218']
+  return { name, link: `[${label}](skill://${name}?type=2&id=${id})` }
+}
+
 function doubaoWorkPayload(prompt, selected, options, references) {
   const video = selected.kind === 'video'
+  const skill = doubaoMediaSkill(selected.kind)
   const action = video
-    ? '请使用豆包工作内置的「视频生成」技能，直接制作并交付一条视频，' +
-      options.resolution +
-      '，' +
-      options.duration +
-      ' 秒'
-    : '调用 image_gen 生成' + (options.count || 1) + '张图片'
+    ? `给我生成一个视频，${options.resolution}，${options.duration} 秒`
+    : `给我生成${options.count || 1}张图片`
   const instruction =
-    action +
-    '，比例 ' +
-    options.ratio +
-    '，模型 ' +
-    selected.work +
-    '。' +
+    `${action}，比例 ${options.ratio}，模型 ${selected.work}。\n${skill.link}\n` +
     prompt.replace(/[。！？]+$/, '') +
     (video
-      ? `。\n按开头指定的 ${selected.work} 生成 ${options.duration} 秒视频，分镜时长等比调整。直接使用豆包内置视频生成功能返回成片，不要询问。`
+      ? '。\n以开头的模型和总时长为准，分镜等比调整，直接交付成片，不要询问。'
       : '。直接生成，不要询问。')
   // 上传登记、工具指令和历史回执须对应同一条用户消息，附件块排在文字块前。
   const messageId = references[0]?.message_id
   if (references.length && (!messageId || references.some((file) => file.message_id !== messageId)))
     throw new Error('upload_failed: 参考素材登记不完整，未提交生成')
   return doubaoPayload(instruction, {
+    skillName: skill.name,
     references: doubaoReferenceBlocks(references, true),
     reference_message_id: messageId,
     inlineReferences: true,

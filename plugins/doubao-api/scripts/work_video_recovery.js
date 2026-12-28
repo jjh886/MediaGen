@@ -55,17 +55,11 @@ function doubaoVideoResumeTool(session, conversationId, options) {
   const conversation = info.downlink_body?.get_conv_info_downlink_body?.conversation_info
   if (String(conversation?.conversation_id) !== String(conversationId))
     throw new Error('work_media_incomplete: 无法核对原视频会话，未重复提交')
+  const skill = doubaoMediaSkill('video')
   const prompt =
-    '请使用豆包工作内置的「视频生成」技能，按上一条消息的全部原始附件和分镜直接制作一条视频，' +
-    options.model +
-    '，' +
-    options.duration +
-    ' 秒，' +
-    options.ratio +
-    '，' +
-    options.resolution +
-    '。只需交付视频，不要改写提示词或提供教程。若已提交，只取回原成片，不再生成。'
-  const payload = doubaoContinuationPayload(conversation, prompt)
+    `给我生成一个视频，${options.resolution}，${options.duration} 秒，比例 ${options.ratio}，模型 ${options.model}。\n${skill.link}\n` +
+    '沿用上一条的全部附件和分镜，直接交付成片。若已提交，只取回原成片，不再生成。'
+  const payload = doubaoContinuationPayload(conversation, prompt, { skillName: skill.name })
   // 先持久化防重标记。进程重启后即使没拿到回执也不会再次补发。
   host.checkpoint({ ...saved, tool_followup: true })
   try {
