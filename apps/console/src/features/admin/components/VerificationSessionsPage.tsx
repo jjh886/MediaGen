@@ -7,6 +7,7 @@ import {
   cancelBrowserSession,
   completeBrowserSession,
   fetchBrowserSession,
+  showTaskVerification,
   type BrowserHistoryAction,
   type BrowserSession,
 } from '@/shared/services/browser-session-service'
@@ -29,7 +30,7 @@ const cardStyle: CSSProperties = {
 }
 
 function isTakeoverSession(item: BrowserSessionItem) {
-  return ['human_verification', 'task_takeover'].includes(item.purpose)
+  return ['human_verification', 'task_takeover'].includes(item.purpose) && item.status === 'active'
 }
 
 export default function VerificationSessionsPage({
@@ -45,6 +46,9 @@ export default function VerificationSessionsPage({
   const [nextOffset, setNextOffset] = useState(0)
   const [errorText, setErrorText] = useState('')
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const openedTask = useRef<string | null>(null)
   const pageRef = useRef<HTMLDivElement>(null)
 
   const load = useCallback(async () => {
@@ -67,7 +71,9 @@ export default function VerificationSessionsPage({
     setLoadingMore(true)
     try {
       const sessions = await fetchBrowserSessions(LIST_PAGE_SIZE, nextOffset, targetTaskId ?? '')
-      setItems((current) => appendUnique(current, sessions, (session) => session.id))
+      setItems((current) =>
+        appendUnique(current, sessions.filter(isTakeoverSession), (session) => session.id)
+      )
       setHasMore(sessions.length === LIST_PAGE_SIZE)
       setNextOffset((current) => current + sessions.length)
     } catch (error) {
@@ -85,24 +91,60 @@ export default function VerificationSessionsPage({
   useEffect(() => void load(), [load])
 
   useEffect(() => {
-    if (!targetTaskId || activeSession) return
+    if (!targetTaskId || activeSession || openedTask.current === targetTaskId) return
     const target = items.find((item) => item.task_id === targetTaskId)
-    if (target) void openSession(target)
+    if (target) {
+      openedTask.current = targetTaskId
+      void openSession(target)
+    }
   }, [activeSession, items, targetTaskId])
 
   const openSession = async (item: BrowserSessionItem) => {
-    setActiveSession(await fetchBrowserSession(item.id))
+    try {
+      setNotice('')
+      setActiveSession(await fetchBrowserSession(item.id))
+    } catch {
+      setErrorText('接管窗口已断开，请刷新后重试')
+    }
+  }
+
+  const showVerification = async (taskId: string) => {
+    if (busy) return
+    setBusy(true)
+    setErrorText('')
+    setNotice('')
+    try {
+      const result = await showTaskVerification(taskId)
+      openedTask.current = taskId
+      setActiveSession(result.session)
+      setNotice(result.notice)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '打开验证窗口失败'
+      if (activeSession) setNotice(message)
+      else setErrorText(message)
+    } finally {
+      setBusy(false)
+    }
   }
 
   const closeSessionWindow = () => {
+    if (busy) return
     setActiveSession(null)
     void load()
   }
 
   const completeSession = async () => {
-    if (!activeSession) return
-    await completeBrowserSession(activeSession.id)
-    closeSessionWindow()
+    if (!activeSession || busy) return
+    setBusy(true)
+    try {
+      await completeBrowserSession(activeSession.id)
+      setActiveSession(null)
+      await load()
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : '验证尚未完成，请重试')
+    } finally {
+      setBusy(false)
+    }
   }
 
   const cancelSession = async () => {
@@ -133,6 +175,11 @@ export default function VerificationSessionsPage({
           emptyText={emptyText(targetTaskId)}
           onRetry={load}
         />
+        {!loading && items.length === 0 && targetTaskId && (
+          <KtButton disabled={busy} onClick={() => showVerification(targetTaskId)}>
+            {busy ? '正在恢复验证窗口…' : '恢复验证窗口'}
+          </KtButton>
+        )}
         {!loading &&
           !errorText &&
           items.map((item) => (
@@ -162,20 +209,34 @@ export default function VerificationSessionsPage({
         closeOnOverlayClick={false}
         footer={
           <>
-            <KtButton variant="default" onClick={closeSessionWindow}>
+            {activeSession?.task_id && activeSession.purpose === 'human_verification' && (
+              <KtButton disabled={busy} onClick={() => showVerification(activeSession.task_id!)}>
+                显示验证
+              </KtButton>
+            )}
+            <KtButton disabled={busy} variant="default" onClick={closeSessionWindow}>
               仅关闭窗口
             </KtButton>
-            <KtButton variant="danger" onClick={() => setCancelConfirmOpen(true)}>
+            <KtButton disabled={busy} variant="danger" onClick={() => setCancelConfirmOpen(true)}>
               取消会话
             </KtButton>
-            <KtButton variant="primary" onClick={completeSession}>
+            <KtButton disabled={busy} variant="primary" onClick={completeSession}>
               验证已处理
             </KtButton>
           </>
         }
       >
-        <div style={{ height: '100%', minHeight: 0 }}>
-          {activeSession ? <RemoteBrowserPanel session={activeSession} mode="login" /> : null}
+        <div style={{ height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+          {(notice || busy || activeSession?.purpose === 'human_verification') && (
+            <div role="status" style={{ padding: '8px 16px', fontSize: 13 }}>
+              {busy
+                ? '正在检查验证状态…'
+                : notice || '若只看到平台首页或历史会话，请点击下方的“显示验证”。'}
+            </div>
+          )}
+          <div style={{ flex: 1, minHeight: 0 }}>
+            {activeSession ? <RemoteBrowserPanel session={activeSession} mode="login" /> : null}
+          </div>
         </div>
       </KtModal>
       <KtConfirmDialog
@@ -193,7 +254,7 @@ export default function VerificationSessionsPage({
 
 function emptyText(targetTaskId?: string | null) {
   return targetTaskId
-    ? '没有找到这个任务对应的接管会话，请刷新任务或重新执行。'
+    ? '当前没有打开的接管窗口。待验证的任务可在这里恢复窗口，无需重新生成。'
     : '暂无需要接管的浏览器会话'
 }
 

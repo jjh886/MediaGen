@@ -147,6 +147,12 @@ export async function completeBrowserSession(id: string): Promise<BrowserSession
   return response.session
 }
 
+export function showTaskVerification(taskId: string) {
+  return apiPost<SessionEnvelope & { notice: string }>(
+    `/api/browser-sessions/verification/${encodeURIComponent(taskId)}`
+  )
+}
+
 export async function cancelBrowserSession(id: string): Promise<void> {
   await apiPost(`/api/browser-sessions/${id}/cancel`)
 }

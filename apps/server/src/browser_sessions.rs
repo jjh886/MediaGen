@@ -41,6 +41,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
                 web::get().to(crate::browser_session_list::list_browser_sessions),
             )
             .route("", web::post().to(create_browser_session))
+            .route("/verification/{task_id}", web::post().to(show_verification))
             .route("/{id}", web::get().to(get_browser_session))
             .route("/{id}/cancel", web::post().to(cancel_browser_session))
             .route("/{id}/complete", web::post().to(complete_browser_session))
@@ -211,6 +212,43 @@ pub async fn create_browser_session(
     }
 }
 
+// 只恢复原任务的验证窗口。账号、工作区和登录配置均从服务器读取，不接受客户端指定。
+async fn show_verification(state: web::Data<ServerState>, path: web::Path<String>) -> HttpResponse {
+    let Some(task) = state
+        .store
+        .task_by_id(&path)
+        .filter(|t| t.status == "verification_required")
+    else {
+        return login_conflict_response("任务当前无需验证，请刷新任务状态".into());
+    };
+    let Some(account) = task
+        .account_id
+        .as_deref()
+        .and_then(|id| state.store.account_by_id(id))
+        .filter(|a| a.platform == task.platform && a.login_state == "verification_required")
+    else {
+        return login_conflict_response("原账号已变更或无需验证，请刷新账号状态".into());
+    };
+    let Some(manifest) = state.plugin_loader.get_plugin(&task.platform) else {
+        return login_conflict_response("任务对应的插件不可用".into());
+    };
+    let Ok(account) = state.store.account_with_required_runtime_proxy(account) else {
+        return login_conflict_response("账号代理不可用，请先检查账号配置".into());
+    };
+    let Ok(session) = crate::image_task_completion::open_verification_window(
+        &state, manifest, &account, &task.id,
+    )
+    .await
+    else {
+        return login_conflict_response("打开验证窗口失败，请稍后重试".into());
+    };
+    let notice =
+        crate::image_task_completion::present_verification(&state, manifest, &session).await;
+    HttpResponse::Ok().json(json!({
+        "ok":true, "session":public_browser_session(session), "notice":notice
+    }))
+}
+
 pub async fn get_browser_session(
     state: web::Data<ServerState>,
     path: web::Path<String>,
@@ -355,12 +393,15 @@ fn finish_human_verification(state: &ServerState, task_id: &str, account_id: &Op
     {
         state.store.mark_account_state(id, "available");
     }
-    state.store.resume_task_after_verification(task_id);
-    state.store.add_task_event(
-        task_id,
-        "info",
-        "人工验证已完成，任务已恢复为可重试状态".to_string(),
-    );
+    let task = state.store.resume_task_after_verification(task_id);
+    let message = if task.is_some_and(|task| task.task_kind == "video") {
+        "人工验证已完成，原视频未自动重新提交"
+    } else {
+        "人工验证已完成，任务已恢复为可重试状态"
+    };
+    state
+        .store
+        .add_task_event(task_id, "info", message.to_string());
     state.store.add_audit_log(
         "account",
         "info",

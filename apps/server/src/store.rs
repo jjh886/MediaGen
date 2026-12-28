@@ -56,6 +56,7 @@ impl AppStore {
             }
         }
         crate::image_api_response::sanitize_persisted_image_tasks(&mut snapshot.tasks);
+        crate::video_api_response::restore_verification_tasks(&mut snapshot);
         let recovered = recover_interrupted_direct_tasks(
             &mut snapshot.tasks,
             &snapshot.generation_jobs,

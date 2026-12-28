@@ -5,6 +5,37 @@ use serde_json::{json, Value};
 use crate::store::TaskRecord;
 use crate::video_request::OpenAiVideoRequest;
 
+// 旧版本曾将验证会话编号保存进失败消息。每个待验证账号只恢复最后一条对应记录。
+pub(crate) fn restore_verification_tasks(snapshot: &mut crate::store::StoreSnapshot) {
+    let mut pending: std::collections::HashSet<_> = snapshot
+        .accounts
+        .iter()
+        .filter(|a| a.login_state == "verification_required")
+        .map(|a| (a.platform.as_str(), a.id.as_str()))
+        .collect();
+    for task in snapshot.tasks.iter_mut().rev() {
+        let Some(account) = task.account_id.as_deref() else {
+            continue;
+        };
+        let key = &(task.platform.as_str(), account);
+        if task.status == "verification_required" {
+            pending.remove(key);
+        } else if task.task_kind == "video"
+            && task.status == "failed"
+            && task
+                .error_message
+                .as_deref()
+                .is_some_and(|msg| msg.starts_with("generation_failed: verification_required:"))
+        {
+            task.error_message = Some("平台要求人工验证".into());
+            if pending.remove(key) {
+                task.status = "verification_required".into();
+                task.completed_at = None;
+            }
+        }
+    }
+}
+
 pub(crate) fn new_video_task(
     task_id: &str,
     manifest: &PluginManifest,

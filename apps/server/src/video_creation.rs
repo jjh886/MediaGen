@@ -200,7 +200,8 @@ async fn run_recoverable_video(
         .await
         {
             Ok(_) => break,
-            Err((_, "task_cancelled", _)) => break,
+            // 接管流程已写入待验证状态。不能覆盖它，也不能把内部会话编号写入视频错误。
+            Err((_, "task_cancelled" | "verification_required", _)) => break,
             Err((_, "temporary_unavailable", _)) => {
                 state
                     .store

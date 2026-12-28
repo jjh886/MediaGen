@@ -19,6 +19,37 @@ pub(crate) async fn create_verification_session(
     state
         .store
         .require_task_verification(task_id, safe_message.clone());
+    let session = open_verification_window(state, manifest, account, task_id)
+        .await
+        .map_err(|_| {
+            (
+                409,
+                "verification_required",
+                "验证窗口未能打开，请稍后重试".into(),
+            )
+        })?;
+    present_verification(state, manifest, &session).await;
+    state.store.add_audit_log(
+        "account",
+        "warn",
+        "任务需要人工验证".to_string(),
+        safe_message,
+        Some(task_id.to_string()),
+    );
+    Err((
+        409,
+        "verification_required",
+        "平台要求人工验证，请在 MediaGen 控制台打开人机接管".into(),
+    ))
+}
+
+pub(crate) async fn open_verification_window(
+    state: &ServerState,
+    manifest: &PluginManifest,
+    account: &AccountRecord,
+    task_id: &str,
+) -> Result<mediagen_browser_gateway::BrowserSession, mediagen_browser_gateway::BrowserGatewayError>
+{
     let request = mediagen_browser_gateway::BrowserSessionCreateRequest {
         purpose: mediagen_browser_gateway::BrowserSessionPurpose::HumanVerification,
         platform: manifest.platform_id.clone(),
@@ -33,9 +64,23 @@ pub(crate) async fn create_verification_session(
     };
     let profile_lock = state
         .browser_gateway
-        .profile_open_lock(account.effective_browser_profile_dir())
-        .map_err(|error| (409, "verification_required", error.to_string()))?;
+        .profile_open_lock(account.effective_browser_profile_dir())?;
     let _guard = profile_lock.lock().await;
+    if let Some(session) = state
+        .browser_gateway
+        .list_sessions()?
+        .into_iter()
+        .find(|session| {
+            session.status == mediagen_browser_gateway::BrowserSessionStatus::Active
+                && session.purpose == request.purpose
+                && session.platform == request.platform
+                && session.account_id == request.account_id
+                && session.task_id == request.task_id
+                && session.profile_dir == account.profile_dir
+        })
+    {
+        return Ok(session);
+    }
     let response = match state
         .browser_gateway
         .create_profile_tab_session(request.clone())
@@ -44,29 +89,53 @@ pub(crate) async fn create_verification_session(
         Ok(Some(response)) => Ok(response),
         Ok(None) => state.browser_gateway.create_session(request).await,
         Err(error) => Err(error),
-    }
-    .map_err(|error| (409, "verification_required", error.to_string()))?;
-    if manifest
+    }?;
+    Ok(response.session)
+}
+
+// 仅呈现验证。必须由用户完成平台验证并显式确认，才能结束接管、更新账号。
+pub(crate) async fn present_verification(
+    state: &ServerState,
+    manifest: &PluginManifest,
+    session: &mediagen_browser_gateway::BrowserSession,
+) -> &'static str {
+    use crate::account_login::{
+        configured_script_files, login_detection_config, run_login_script_value,
+        LoginDetectionConfig,
+    };
+    if !manifest
         .extra
         .get("login_detection")
-        .is_some_and(|detection| detection.get("context_file").is_some())
+        .is_some_and(|v| v["context_file"].is_string())
     {
-        // 新窗口可能还在导航，复用登录检测的有限重试，让插件有机会呈现验证。
-        // 此处不确认验证成功，仍由用户在接管窗口完成。
-        let _ = crate::account_login::verify_browser_session_login(state, &response.session).await;
+        return "请在窗口内完成验证";
     }
-    state.store.add_audit_log(
-        "account",
-        "warn",
-        "任务需要人工验证".to_string(),
-        safe_message,
-        Some(task_id.to_string()),
-    );
-    Err((
-        409,
-        "verification_required",
-        format!("需要人工接管浏览器会话: {}", response.session.id),
-    ))
+    let Ok(LoginDetectionConfig::JsScript {
+        script_file,
+        script_files,
+        await_promise,
+    }) = login_detection_config(manifest)
+    else {
+        return "插件未配置验证窗口";
+    };
+    let Ok(files) = configured_script_files(script_file, script_files) else {
+        return "插件验证脚本不可用";
+    };
+    for _ in 0..6 {
+        if let Ok(result) = run_login_script_value(state, session, &files, await_promise).await {
+            match result["verification_state"].as_str() {
+                Some("unavailable") => return "缺少有效验证信息，请在账号页重新登录",
+                Some("presented") => return "请完成窗口内的验证。若弹窗已关闭，请点击显示验证",
+                Some("error") => return "验证组件加载失败，请刷新窗口后点击显示验证",
+                _ if result["loggedIn"] == true || result["logged_in"] == true => {
+                    return "已检测到验证完成，请点击验证已处理"
+                }
+                _ => {}
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+    }
+    "验证页面尚未就绪，请刷新窗口后点击显示验证"
 }
 
 /// 风控原文可能包含平台内部令牌，任务与审计记录只保存稳定、可识别的信息。

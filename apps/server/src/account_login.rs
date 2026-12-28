@@ -266,7 +266,21 @@ pub(crate) async fn run_login_script_value(
             } else {
                 Value::Null
             };
-            script = format!("globalThis.__pluginLoginContext = {value};\n{script}");
+            if session.purpose == mediagen_browser_gateway::BrowserSessionPurpose::HumanVerification
+                && value.is_null()
+            {
+                return Err("验证信息已失效，请重新登录账号".into());
+            }
+            if !value.is_null() {
+                let origin = reqwest::Url::parse(&manifest.workspace_url)
+                    .map_err(|_| "插件工作区地址无效")?
+                    .origin()
+                    .ascii_serialization();
+                script = format!(
+                    "if (location.origin !== {}) throw Error('验证页面尚未就绪');\nglobalThis.__pluginLoginContext = {value};\n{script}",
+                    json!(origin)
+                );
+            }
         }
     }
     state

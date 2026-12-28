@@ -143,6 +143,17 @@ impl AppStore {
 
     pub fn resume_task_after_verification(&self, id: &str) -> Option<TaskRecord> {
         self.update_task(id, |task| {
+            if task.status != "verification_required" {
+                return;
+            }
+            // 视频接口已向调用方返回终态。不能放回重启恢复队列，否则可能重复生成并计费。
+            if task.task_kind == "video" {
+                task.status = "failed".into();
+                task.error_message =
+                    Some("账号验证已完成，原视频未自动重发，请在原应用核对后重试".into());
+                task.completed_at = Some(Utc::now().to_rfc3339());
+                return;
+            }
             task.status = "queued".to_string();
             task.error_message = None;
             task.completed_at = None;
