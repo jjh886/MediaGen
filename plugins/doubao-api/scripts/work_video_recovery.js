@@ -33,15 +33,17 @@ function doubaoVideoNoTool(messages, user, replies, model) {
     )
   )
     return false
-  return (
+  if (
     /^(?:没有(?:可直接调用的)?(?:video_generation(?:这个)?(?:视频)?|视频)生成(?:工具|接口)[，,。]*无法(?:直接|按)|无法直接调用内置视频生成技能)/.test(
       refusal
-    ) ||
-    (!!model &&
-      refusal.startsWith(
-        `没办法直接调用${model}模型执行这条视频生成任务，我可以帮你把这份提示词整理成`
-      ))
+    )
   )
+    return true
+  // 明确表示不具备执行能力、只能整理提示词，且点名的是当前所选模型。
+  const unavailable = refusal.match(
+    /^(?:没办法|没有|无法)直接调用(seedance-[a-z0-9-]+)模型(?:执行这条视频生成任务|生成视频的执行能力)[，,。]我可以帮你把这份提示词/i
+  )
+  return !!unavailable && unavailable[1].toLowerCase() === model
 }
 
 function doubaoVideoResumeTool(session, conversationId, options, input) {
