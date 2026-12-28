@@ -119,7 +119,7 @@
   "registration": {
     "enabled": false
   },
-  "version": "2.6.0",
+  "version": "2.6.1",
   "platform_id": "doubao-api",
   "display_name": "豆包工作",
   "sort_order": 50,
@@ -249,7 +249,6 @@
     },
     {
       "model_id": "seedream-5-5",
-      "account_model": "seedream-5-5",
       "display_name": "Seedream 5.5（豆包工作）",
       "task_kind": "image",
       "capabilities": {
@@ -277,7 +276,6 @@
     },
     {
       "model_id": "doubao-api-seedream-5-pro",
-      "account_model": "doubao-api-seedream-5-pro",
       "display_name": "Seedream 5.0 Pro（豆包工作）",
       "task_kind": "image",
       "capabilities": {
@@ -305,7 +303,6 @@
     },
     {
       "model_id": "doubao-api-seedream-5-flash",
-      "account_model": "doubao-api-seedream-5-flash",
       "display_name": "Seedream 5.0 Flash（豆包工作）",
       "task_kind": "image",
       "capabilities": {
@@ -333,7 +330,6 @@
     },
     {
       "model_id": "seedance-2-6",
-      "account_model": "seedance-2-6",
       "display_name": "Seedance 2.6（豆包工作）",
       "task_kind": "video",
       "capabilities": {
@@ -365,7 +361,6 @@
     },
     {
       "model_id": "seedance-2-6-flash",
-      "account_model": "seedance-2-6-flash",
       "display_name": "Seedance 2.6 Flash（豆包工作）",
       "task_kind": "video",
       "capabilities": {
@@ -397,7 +392,6 @@
     },
     {
       "model_id": "doubao-api-seedance-2-5",
-      "account_model": "doubao-api-seedance-2-5",
       "display_name": "Seedance 2.5（豆包工作）",
       "task_kind": "video",
       "capabilities": {
@@ -429,7 +423,6 @@
     },
     {
       "model_id": "doubao-api-seedance-2",
-      "account_model": "doubao-api-seedance-2",
       "display_name": "Seedance 2.0（豆包工作）",
       "task_kind": "video",
       "capabilities": {
@@ -461,7 +454,6 @@
     },
     {
       "model_id": "doubao-api-seedance-2-fast",
-      "account_model": "doubao-api-seedance-2-fast",
       "display_name": "Seedance 2.0 Fast（豆包工作）",
       "task_kind": "video",
       "capabilities": {
@@ -493,7 +485,6 @@
     },
     {
       "model_id": "doubao-api-seedance-2-mini",
-      "account_model": "doubao-api-seedance-2-mini",
       "display_name": "Seedance 2.0 Mini（豆包工作）",
       "task_kind": "video",
       "capabilities": {
@@ -634,7 +625,7 @@
       "steps": [
         {
           "action": "plugin.run_js",
-          "script_files": ["@shared/api_session.js", "media_options.js", "list_models.js"]
+          "script_files": ["@shared/api_session.js", "list_models.js"]
         }
       ]
     },

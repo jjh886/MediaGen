@@ -288,6 +288,7 @@ async fn discovered_models_keep_plugin_prices_and_authoritative_capabilities() {
         item,
         &json!({
             "id":"text-model", "object":"model", "created":0, "owned_by":"test",
+            "task_kind":"text", "display_name":"Live",
             "capabilities":{
                 "pricing":{"input":2,"output":10,"reference_only":true},
                 "context_window":300000, "input_modalities":["text","image"],

@@ -1,7 +1,17 @@
 use serde_json::{Map, Value};
 
 pub(super) fn summary(model: &Value) -> Value {
-    let mut result = fields(model, &["id", "object", "created", "owned_by"]);
+    let mut result = fields(
+        model,
+        &[
+            "id",
+            "object",
+            "created",
+            "owned_by",
+            "task_kind",
+            "display_name",
+        ],
+    );
     let caps = &model["capabilities"];
     let mut selected = fields(
         caps,

@@ -56,7 +56,7 @@ Authorization: Bearer <你的 MediaGen API Key>
 
 ## GET /v1/models
 
-返回当前可用的正式模型 ID。每项的 `capabilities` 按模型声明列出参考价格、Token 预算、思考深度、支持的附件类型、大小和数量限制。完整能力可通过 `GET /v1/models/{model}` 查询。
+返回模型目录。使用 `id` 调用模型，按 `task_kind` 区分生成类型，用 `display_name` 展示名称。目录包含插件静态声明的型号，实际生成还需要可用账号及相应权限。每项的 `capabilities` 按模型声明列出参考价格、Token 预算、思考深度、支持的附件类型、大小和数量限制。完整能力可通过 `GET /v1/models/{model}` 查询。
 
 ```text
 chatgpt-gpt-6.2
@@ -88,6 +88,8 @@ curl http://127.0.0.1:18080/v1/models
       "object": "model",
       "created": 0,
       "owned_by": "codex",
+      "task_kind": "image",
+      "display_name": "GPT Image 2.6 Flare",
       "capabilities": {
         "input_modalities": ["text", "image"],
         "reasoning": { "efforts": [] },
