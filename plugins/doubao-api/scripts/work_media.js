@@ -29,18 +29,17 @@ function doubaoWorkOptions(ctx, selected) {
 
 function doubaoWorkPayload(prompt, selected, options, references) {
   const video = selected.kind === 'video'
-  const action = video
-    ? '调用 video_generation 生成一条视频，' + options.resolution + '，' + options.duration + ' 秒'
-    : '调用 image_gen 生成' + (options.count || 1) + '张图片'
-  const instruction =
-    action +
-    '，比例 ' +
-    options.ratio +
-    '，模型 ' +
-    selected.work +
-    '。' +
-    prompt.replace(/[。！？]+$/, '') +
-    '。直接生成，不要询问。'
+  const instruction = video
+    ? doubaoVideoInstruction(prompt, options)
+    : '调用 image_gen 生成' +
+      (options.count || 1) +
+      '张图片，比例 ' +
+      options.ratio +
+      '，模型 ' +
+      selected.work +
+      '。' +
+      prompt.replace(/[。！？]+$/, '') +
+      '。直接生成，不要询问。'
   // 上传登记、工具指令和历史回执须对应同一条用户消息，附件块排在文字块前。
   const messageId = references[0]?.message_id
   if (references.length && (!messageId || references.some((file) => file.message_id !== messageId)))
@@ -50,86 +49,6 @@ function doubaoWorkPayload(prompt, selected, options, references) {
     reference_message_id: messageId,
     inlineReferences: true,
   })
-}
-
-// 仅处理当前请求中已授权的一条视频。缺素材、修改方案和其他交互均不代选。
-function doubaoWorkConfirm(session, state, options) {
-  for (const block of Object.values(state.blocks)) {
-    const card = block.content?.interaction_ask_block
-    if (!card || card.status !== 1 || !card.clarify_id || !card.questions?.length) continue
-    const saved = host.checkpoint() || {}
-    if (saved.ask_id === card.clarify_id) continue
-    const question = card.questions[0]
-    const title = question.title || ''
-    const choices = question.options || []
-    const yes = choices.find((o) => o.label === '确认生成')
-    const no = choices.find((o) => o.label === '暂不生成')
-    const plan = state.text
-      .toLowerCase()
-      .replace(/[`*\s|]/g, '')
-      .replace(/：/g, ':')
-    const modelNames =
-      plan.match(/seedance[_.-]?v?\d[_.-]\d(?:[_.-]?(?:fast|flash|mini|pro|std))?/g) || []
-    const modelOK =
-      modelNames.length > 0 &&
-      modelNames.every(
-        (name) =>
-          name
-            .replace(/^seedance[_.-]?v?/, 'seedance-')
-            .replace(/[_.]/g, '-')
-            .replace(/(\d)(flash|fast|mini|pro|std)$/, '$1-$2') === options.model
-      )
-    const titleOk =
-      /^确认是否生成视频[？?](?:(?:本次)?额度(?:预估)?工具(?:当前|暂时|暂)?不可用[，,。]?(?:暂无法预估消耗[，,])?实际(?:消耗|扣费)以生成(?:结果|后扣费|后实际扣费)(?:与额度计算)?为准[，,。]?(?:仅使用订阅额度)?|本次预计消耗\s*\d+(?:\.\d+)?\s*(?:点|订阅|免费|团队订阅)\s*(?:点|额度)?)?[。？?]?$/.test(
-        title
-      )
-    const matches = (pattern, value) => {
-      const specs = plan.match(pattern) || []
-      return specs.length > 0 && specs.every((x) => x === value)
-    }
-    if (
-      saved.ask_id ||
-      !state.conversationId ||
-      saved.conversation_id !== state.conversationId ||
-      card.questions.length !== 1 ||
-      question.type !== 1 ||
-      !question.question_id ||
-      choices.length !== 2 ||
-      !yes?.option_id ||
-      !no?.option_id ||
-      yes.option_id === no.option_id ||
-      choices.some((o) => o.description || o.action_type) ||
-      !titleOk ||
-      !modelOK ||
-      !matches(/\d+:\d+/g, options.ratio) ||
-      !matches(/\d{3,4}p/g, options.resolution) ||
-      !matches(/\d+条/g, '1条') ||
-      !new RegExp('(?:^|[^0-9.])' + options.duration + '秒').test(plan) ||
-      /充值|额外付费|购买|升级套餐|修改规格|素材缺失|未找到|更换模型|开通|支付|人民币|现金|银行卡|验证码/.test(
-        plan
-      )
-    )
-      throw new Error('generation_requires_confirmation: 请在豆包工作核对这次生成的参数或参考素材')
-    const answer = {
-      question_id: question.question_id,
-      status: 2,
-      selected_option_ids: [yes.option_id],
-    }
-    const completed = { ...card, status: 2, questions: [{ ...question, answer }] }
-    host.checkpoint({ ...saved, ask_id: card.clarify_id })
-    doubaoRequest(
-      session,
-      '/alice/office/tool_local/upload_ask_human_result',
-      {
-        ask_human_result: {
-          tool_call_id: card.clarify_id,
-          InteractionAsk: { interaction_ask_block_json: JSON.stringify(completed) },
-        },
-      },
-      'POST',
-      15000
-    )
-  }
 }
 
 function doubaoWorkMetadata(value) {
@@ -192,6 +111,8 @@ function doubaoWorkCreations(replies, selected, count) {
   for (const message of replies) {
     if (message.ext?.is_finish !== '1') continue
     const blocks = message.content_block || []
+    // 澄清卡片的说明文字可能包含“请确认”，不能把已处理的提问误判为终态。
+    if (selected.kind === 'video' && blocks.some((b) => b.content?.interaction_ask_block)) continue
     const text = blocks.map((b) => b.content?.text_block?.text || '').join('\n')
     if (/未授权人脸|素材合规承诺/.test(text))
       throw new Error(
@@ -207,7 +128,8 @@ function doubaoWorkCreations(replies, selected, count) {
   }
 }
 
-function doubaoWorkWait(session, conversationId, selected, count) {
+function doubaoWorkWait(session, conversationId, selected, options) {
+  const count = options.count || 1
   if (!/^\d+$/.test(String(conversationId)))
     throw new Error('PROVIDER_SUBMISSION_UNKNOWN: 豆包工作未返回有效会话编号')
   const deadline = Date.now() + 30 * 60 * 1000
@@ -223,7 +145,22 @@ function doubaoWorkWait(session, conversationId, selected, count) {
     )
     const creations = doubaoWorkCreations(replies, selected, count)
     if (creations) return creations
-    if (replies.some((m) => m.ext?.is_finish === '1')) {
+    // 断流或重启后先查成品，再核对同一用户消息的澄清卡片，不重建任务。
+    if (selected.kind === 'video') {
+      for (const reply of replies) {
+        const blocks = reply.content_block || []
+        if (!blocks.some((b) => b.content?.interaction_ask_block?.status === 1)) continue
+        const text = blocks.map((b) => b.content?.text_block?.text || '').join('\n')
+        doubaoWorkConfirm(session, { conversationId, blocks, text }, options)
+      }
+    }
+    if (
+      replies.some(
+        (m) =>
+          m.ext?.is_finish === '1' &&
+          !m.content_block?.some((b) => b.content?.interaction_ask_block)
+      )
+    ) {
       finishedAt ??= Date.now()
       if (Date.now() - finishedAt > 60000 && !replies.some((m) => m.ext?.ai_creation_tool_list))
         break
@@ -270,7 +207,7 @@ function doubaoWorkGenerate(ctx, selected, prompt) {
         throw error
     }
   }
-  const items = doubaoWorkWait(session, conversationId, selected, options.count || 1)
+  const items = doubaoWorkWait(session, conversationId, selected, options)
   const result = {
     success: true,
     status: 'done',
