@@ -39,11 +39,10 @@ function doubaoWorkPayload(prompt, selected, options, references) {
     '，模型 ' +
     selected.work +
     '。' +
-    (video
-      ? '以上模型、时长、分辨率和比例为最终指定参数，忽略下文中与之冲突的要求。若分镜总时长不一致，按指定时长等比例调整分镜节奏，保留原有剧情、台词、人物和镜头顺序。直接调用工具生成，无需询问、确认或提供备选方案。\n\n创作内容：\n'
-      : '') +
     prompt.replace(/[。！？]+$/, '') +
-    '。直接生成，不要询问。'
+    (video
+      ? `。\n按开头指定的 ${selected.work} 生成 ${options.duration} 秒视频，分镜时长等比调整。直接使用豆包内置视频生成功能返回成片，不要询问。`
+      : '。直接生成，不要询问。')
   // 上传登记、工具指令和历史回执须对应同一条用户消息，附件块排在文字块前。
   const messageId = references[0]?.message_id
   if (references.length && (!messageId || references.some((file) => file.message_id !== messageId)))
