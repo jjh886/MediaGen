@@ -80,7 +80,31 @@ function doubaoImagex(session, credentials, params, body, service = 'imagex') {
   return result.body.Result
 }
 
+// 上传阶段没有提交生成请求。只重试当前素材，避免重跑工作会话或冷却整个账号。
+function doubaoRetryUpload(send) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return send(attempt)
+    } catch (error) {
+      const message = String(error?.message || error)
+      const transient = message.match(
+        /HTTP (?:408|500|502|503|504)\b|unexpected EOF|connection reset|client error \(Connect\)|broken pipe|timed? ?out/i
+      )
+      if (!transient) throw error
+      if (attempt >= 2)
+        throw new Error(
+          'reference_upload_network: 参考素材上传网络异常，未提交生成请求，请稍后重试'
+        )
+      host.sleep(500 * (attempt + 1))
+    }
+  }
+}
+
 function doubaoUploadBinary(session, file) {
+  return doubaoRetryUpload((attempt) => doubaoUploadAttempt(session, file, attempt))
+}
+
+function doubaoUploadAttempt(session, file, attempt) {
   const prepared = doubaoRequest(session, '/alice/resource/prepare_upload', {
     tenant_id: '5',
     scene_id: '5',
@@ -98,8 +122,9 @@ function doubaoUploadBinary(session, file) {
   })
   const address = applied.UploadAddress
   const store = address?.StoreInfos?.[0]
-  const hostname = address?.UploadHosts?.[0]
-  if (!store?.StoreUri || !hostname || !/^[a-z0-9.-]+$/.test(hostname))
+  const hosts = address?.UploadHosts
+  const hostname = Array.isArray(hosts) && hosts[attempt % hosts.length]
+  if (!store?.StoreUri || !store.Auth || !hostname || !/^[a-z0-9.-]+$/.test(hostname))
     throw new Error('upload_failed: 上传地址无效')
   const crc = doubaoHex(
     host.call('crypto.digest_bytes', { algorithm: 'crc32', data_base64: file.base64 }).value
@@ -131,7 +156,8 @@ function doubaoUploadBinary(session, file) {
       body: file.base64,
       body_format: 'base64',
       proxy: 'system',
-      timeout_ms: 180000,
+      // 小文件在异常节点上可能等到网关 504，提前重新申请上传地址。大文件仍留足传输时间。
+      timeout_ms: file.size <= 4 * 1024 * 1024 ? 25000 : 180000,
       retry: { max_attempts: 1 },
     }),
     '上传附件失败'
@@ -206,11 +232,13 @@ function doubaoPrepareAttachment(session, file, messageId) {
           size: file.size,
         },
       }
-  doubaoRequest(session, '/alice/message/pre_handle_v2_without_conv', {
-    uplink_entity: { entity_type: isImage ? 2 : 1, entity_content: content, identifier },
-    bot_id: '7338286299411103781',
-    local_message_id: messageId,
-  })
+  doubaoRetryUpload(() =>
+    doubaoRequest(session, '/alice/message/pre_handle_v2_without_conv', {
+      uplink_entity: { entity_type: isImage ? 2 : 1, entity_content: content, identifier },
+      bot_id: '7338286299411103781',
+      local_message_id: messageId,
+    })
+  )
   if (!isImage) {
     const deadline = Date.now() + 600000
     let complete = false

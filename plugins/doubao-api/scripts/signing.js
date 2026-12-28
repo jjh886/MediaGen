@@ -36,6 +36,7 @@ function doubaoSignedRequest(session, path, body, method = 'POST', extraHeaders 
       : JSON.stringify(body)
   if (!session.securityRuntime) {
     Object.defineProperty(session, 'securityRuntime', {
+      writable: true,
       value: doubaoSecurityRuntime({
         sdk: session.securitySdk,
         fingerprint: session.auth.fingerprint,

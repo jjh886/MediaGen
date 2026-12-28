@@ -51,18 +51,22 @@ function doubaoHeaders(session, path = '/') {
 
 function doubaoRequest(session, path, body, method, timeoutMs = 60000) {
   const request = doubaoSignedRequest(session, path, body, method || 'POST')
-  if (path.startsWith('/passport/')) {
-    const names = Object.keys(request.headers).filter((name) => name.startsWith('x-tt-'))
-    if (request.headers['content-type'] === 'application/json') names.push('content-type')
-    doubaoCorsPreflight(session, request, names, true)
+  let result
+  try {
+    if (path.startsWith('/passport/')) {
+      const names = Object.keys(request.headers).filter((name) => name.startsWith('x-tt-'))
+      if (request.headers['content-type'] === 'application/json') names.push('content-type')
+      doubaoCorsPreflight(session, request, names, true)
+    }
+    result = apiSessionRequireOk(
+      host.call('http.request', { ...request, timeout_ms: timeoutMs }),
+      '豆包请求失败'
+    )
+  } catch (error) {
+    // 连接中断时 SDK 仍在等响应。丢弃本次运行实例，下一次请求沿用原登录态重新初始化。
+    session.securityRuntime = undefined
+    throw error
   }
-  const result = apiSessionRequireOk(
-    host.call('http.request', {
-      ...request,
-      timeout_ms: timeoutMs,
-    }),
-    '豆包请求失败'
-  )
   doubaoRefreshSecurity(session, result, path)
   doubaoCheckError(result.body, session)
   return result.body?.data ?? result.body
