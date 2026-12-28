@@ -344,15 +344,30 @@ function doubaoWorkWait(session, conversationId, selected, options) {
   const deadline = Date.now() + 30 * 60 * 1000
   let localId = host.checkpoint()?.local_message_id
   if (!localId) throw new Error('work_media_incomplete: 原任务缺少消息编号，无法核实成品归属')
+  const video = selected.kind === 'video'
+  let pending = false
   let finishedAt
   while (Date.now() < deadline) {
-    const messages = doubaoHistory(session, conversationId)
+    let messages
+    try {
+      messages = doubaoHistory(session, conversationId)
+    } catch (error) {
+      if (
+        !video ||
+        !/unexpected EOF|connection reset|timed? ?out|HTTP 50[234]/i.test(error?.message)
+      )
+        throw error
+      // 只重读原会话，不重传素材或重新创建任务。
+      host.sleep(5000)
+      continue
+    }
     const user = messages.find((m) => Number(m.user_type) === 1 && m.local_message_id === localId)
     const replies = messages.filter(
       (m) =>
         Number(m.user_type) === 2 && user?.message_id && m.bot_reply_message_id === user.message_id
     )
-    if (selected.kind === 'video' && doubaoVideoNoTool(messages, user, replies)) {
+    if (video && replies.some(doubaoVideoPending)) pending = true
+    if (video && !pending && doubaoVideoNoTool(messages, user, replies)) {
       doubaoVideoResumeTool(session, conversationId, options)
       localId = host.checkpoint().local_message_id
       finishedAt = undefined
@@ -363,14 +378,19 @@ function doubaoWorkWait(session, conversationId, selected, options) {
     const waiting =
       selected.kind === 'video' &&
       doubaoVideoReadQuestions(session, conversationId, replies, options)
-    if (!waiting && replies.some((m) => m.ext?.is_finish === '1')) {
+    if (!pending && !waiting && replies.some((m) => m.ext?.is_finish === '1')) {
       finishedAt ??= Date.now()
-      if (Date.now() - finishedAt > 60000 && !replies.some((m) => m.ext?.ai_creation_tool_list))
+      if (Date.now() - finishedAt > 60000 && !replies.some((m) => m.ext?.ai_creation_tool_list)) {
+        if (video)
+          throw new Error('work_media_incomplete: 豆包只返回了文字，未收到视频工具回执或成片')
         break
+      }
     }
     host.sleep(5000)
     doubaoHeartbeatTick(session)
   }
+  if (pending)
+    throw new Error('work_media_incomplete: 豆包尚未返回视频文件，请核对原工作会话，不要重复生成')
   throw new Error('work_media_incomplete: 未取得可核实的成品，请恢复原工作会话')
 }
 

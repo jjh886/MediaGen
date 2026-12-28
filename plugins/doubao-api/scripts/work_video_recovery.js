@@ -20,15 +20,16 @@ function doubaoVideoNoTool(messages, user, replies) {
     )
   )
     return false
-  const start = blocks
+  const text = blocks
     .map((b) => b.content?.text_block?.text || '')
     .join('')
     .trim()
-    .slice(0, 200)
+  const start = text.replace(/\*/g, '').slice(0, 200)
   return (
-    /^(?:很?抱歉[，,。 ]*)?(?:我当前|当前我)没有(?:可直接调用的)?\s*(?:video_generation\s*(?:这个)?(?:视频)?|视频)生成(?:工具|接口)[，,。 ]*无法(?:直接|按)/.test(
+    /^(?:很?抱歉[，,。 ]*)?(?:我当前|当前我|我目前|目前我)(?:没有(?:可直接调用的)?\s*(?:video_generation\s*(?:这个)?(?:视频)?|视频)生成(?:工具|接口)[，,。 ]*无法(?:直接|按)|无法直接调用内置视频生成技能)/.test(
       start
-    ) && !/已提交|正在生成|排队中|审核|违规|验证|授权|余额|充值|配额|额度不足/.test(start)
+    ) &&
+    !/已提交|已受理|已生成|正在生成|排队中|审核|违规|验证|授权|余额|充值|配额|额度不足/.test(text)
   )
 }
 
@@ -78,6 +79,19 @@ function doubaoVideoHandleQuestions(session, state, options) {
   } catch (error) {
     if (!String(error?.message || '').startsWith('generation_requires_confirmation:')) throw error
   }
+}
+
+// 助手正文结束不等于异步视频结束。表述已提交时只读等待，既不视作成片也不补发。
+function doubaoVideoPending(reply) {
+  if (reply.ext?.use_creation === '1' || reply.ext?.ai_creation_tool_list) return true
+  return (reply.content_block || []).some(
+    (block) =>
+      block.content?.generic_tool_block?.tool_name === 'video_generation' ||
+      doubaoBlockCreations(block).some((item) => item.video?.vid) ||
+      /已.{0,15}提交.{0,20}(?:视频|任务)|(?:视频|任务).{0,12}(?:生成中|正在生成|已提交|排队中|已受理)|正在生成(?:中|视频)/.test(
+        block.content?.text_block?.text || ''
+      )
+  )
 }
 
 function doubaoVideoReadQuestions(session, conversationId, replies, options) {
