@@ -341,11 +341,12 @@ function doubaoInspectAudio(file) {
   })
 }
 
-function doubaoReferenceBlocks(references) {
+function doubaoReferenceBlocks(references, inlineReferences = false) {
   if (!references.length) return []
   return [
     {
       block_type: 10052,
+      ...(inlineReferences ? { extra_info: {} } : {}),
       block_id: apiTextUuid(),
       parent_id: '',
       meta_info: [],
@@ -409,7 +410,7 @@ function doubaoReferenceBlocks(references) {
                       ...(file.is_audio ? { duration: file.duration } : {}),
                     },
                   }),
-            parse_state: file.is_image ? 0 : 1,
+            parse_state: file.is_image && !inlineReferences ? 0 : 1,
             review_state: 1,
             upload_status: 1,
             progress: 100,

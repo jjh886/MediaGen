@@ -41,9 +41,14 @@ function doubaoWorkPayload(prompt, selected, options, references) {
     '。' +
     prompt.replace(/[。！？]+$/, '') +
     '。直接生成，不要询问。'
+  // 上传登记、工具指令和历史回执须对应同一条用户消息，附件块排在文字块前。
+  const messageId = references[0]?.message_id
+  if (references.length && (!messageId || references.some((file) => file.message_id !== messageId)))
+    throw new Error('upload_failed: 参考素材登记不完整，未提交生成')
   return doubaoPayload(instruction, {
-    references: doubaoReferenceBlocks(references),
-    reference_message_id: references[0]?.message_id,
+    references: doubaoReferenceBlocks(references, true),
+    reference_message_id: messageId,
+    inlineReferences: true,
   })
 }
 

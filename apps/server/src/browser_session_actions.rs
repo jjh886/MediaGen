@@ -9,6 +9,71 @@ use super::gateway_error_response;
 use crate::value_utils::file_paths_from_value;
 use crate::ServerState;
 
+/// 仅查询人工验证回执，不触发验证、保存登录信息或恢复生成。
+pub async fn verification_ready(
+    state: web::Data<ServerState>,
+    path: web::Path<String>,
+) -> HttpResponse {
+    use mediagen_browser_gateway::{BrowserSessionPurpose, BrowserSessionStatus};
+    let Ok(session) = state.browser_gateway.get_session(&path) else {
+        return HttpResponse::NotFound().finish();
+    };
+    let disabled = || HttpResponse::Ok().json(json!({"supported":false,"ready":false}));
+    if session.status != BrowserSessionStatus::Active
+        || session.purpose != BrowserSessionPurpose::HumanVerification
+    {
+        return disabled();
+    }
+    let Some(manifest) = state.plugin_loader.get_plugin(&session.platform) else {
+        return disabled();
+    };
+    let Some(script) = manifest
+        .extra
+        .get("login_detection")
+        .filter(|v| v["context_file"].is_string())
+        .and_then(|v| v["verification_ready_script"].as_str())
+        .filter(|s| crate::plugin_scripts::is_safe_script_reference(s))
+    else {
+        return disabled();
+    };
+    let Some(task) = session
+        .task_id
+        .as_deref()
+        .and_then(|id| state.store.task_by_id(id))
+    else {
+        return disabled();
+    };
+    // 异步队列恢复可能产生新的消耗，仍要求显式确认。
+    if task.status != "verification_required"
+        || task.platform != session.platform
+        || task.account_id != session.account_id
+        || state.store.generation_job(&task.id, None).is_some()
+    {
+        return disabled();
+    }
+    let Some(account) = session
+        .account_id
+        .as_deref()
+        .and_then(|id| state.store.account_by_id(id))
+    else {
+        return disabled();
+    };
+    if account.platform != session.platform
+        || account.profile_dir != session.profile_dir
+        || account.login_state != "verification_required"
+        || account.policy.user_id.is_empty()
+    {
+        return disabled();
+    }
+    let ready =
+        crate::account_login::run_login_script_value(&state, &session, &[script.to_owned()], false)
+            .await
+            .is_ok_and(|value| value == true);
+    HttpResponse::Ok()
+        .insert_header(("Cache-Control", "no-store"))
+        .json(json!({"supported":true,"ready":ready}))
+}
+
 pub async fn navigate_browser_session(
     state: web::Data<ServerState>,
     path: web::Path<String>,

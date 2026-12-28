@@ -289,7 +289,7 @@ impl AppStore {
                 .map(|tier| tier.total_limit.max(0) as u32)
                 .unwrap_or(0),
             concurrency_limit: limits
-                .map(|tier| tier.concurrency_limit.max(1) as u32)
+                .and_then(|tier| u32::try_from(tier.concurrency_limit).ok())
                 .unwrap_or(1),
             task_interval_seconds: limits
                 .map(|tier| tier.task_interval_seconds.max(0) as u32)

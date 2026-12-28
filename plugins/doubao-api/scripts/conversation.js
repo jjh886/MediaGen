@@ -37,7 +37,8 @@ function doubaoMessageId() {
 // 新建、续接、媒体任务共用豆包工作协议。调度模型与生成工具的型号分开指定。
 function doubaoPayload(prompt, options = {}) {
   const init = { need_ack_conversation: true }
-  const collectionId = options.references?.length ? apiTextUuid() : ''
+  const separateAttachments = options.references?.length && !options.inlineReferences
+  const collectionId = separateAttachments ? apiTextUuid() : ''
   const model = {
     model_item_key: '9',
     mode_id: '3',
@@ -65,9 +66,11 @@ function doubaoPayload(prompt, options = {}) {
     },
     messages: [
       {
-        local_message_id: doubaoMessageId(),
+        local_message_id:
+          (options.inlineReferences && options.reference_message_id) || doubaoMessageId(),
         message_status: 0,
         content_block: [
+          ...(options.inlineReferences ? options.references : []),
           {
             block_type: 10000,
             block_id: apiTextUuid(),
@@ -151,7 +154,7 @@ function doubaoPayload(prompt, options = {}) {
       conversation_init_option: JSON.stringify({ project_id: '', ...init }),
     },
   }
-  if (options.references?.length)
+  if (separateAttachments)
     payload.messages.unshift({
       local_message_id: options.reference_message_id,
       message_status: 0,

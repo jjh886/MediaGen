@@ -203,10 +203,17 @@ async fn run_recoverable_video(
             // 接管流程已写入待验证状态。不能覆盖它，也不能把内部会话编号写入视频错误。
             Err((_, "task_cancelled" | "verification_required", _)) => break,
             Err((_, "temporary_unavailable", _)) => {
+                // 只有仍在执行的原任务可以恢复。插件已结束的失败不能被外层重新提交。
+                if !is_processing(state, &id) {
+                    break;
+                }
                 state
                     .store
                     .add_task_event(&id, "info", "等待恢复原视频任务".into());
                 tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                if !is_processing(state, &id) {
+                    break;
+                }
             }
             Err((_, code, message)) => {
                 state
@@ -216,6 +223,13 @@ async fn run_recoverable_video(
             }
         }
     }
+}
+
+fn is_processing(state: &ServerState, id: &str) -> bool {
+    state
+        .store
+        .task_by_id(id)
+        .is_some_and(|task| task.status == "processing")
 }
 
 fn saved_video(

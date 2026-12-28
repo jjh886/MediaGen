@@ -18,8 +18,7 @@ pub(crate) fn account_ready_for_kind(
         return false;
     }
     let mut scoped = account.clone();
-    // 图片/媒体仍至少 1 并发；文本插件默认 0 表示不设本地并发上限。
-    scoped.concurrency_limit = scoped.concurrency_limit.max(1);
+    // 图片、视频和文本统一由 under_limit 处理，显式配置 0 表示不限并发。
     if account
         .policy
         .quota_task_kind

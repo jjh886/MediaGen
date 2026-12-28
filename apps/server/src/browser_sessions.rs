@@ -45,6 +45,10 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
             .route("/{id}", web::get().to(get_browser_session))
             .route("/{id}/cancel", web::post().to(cancel_browser_session))
             .route("/{id}/complete", web::post().to(complete_browser_session))
+            .route(
+                "/{id}/verification-ready",
+                web::get().to(actions::verification_ready),
+            )
             .route("/{id}/navigate", web::post().to(navigate_browser_session))
             .route("/{id}/history", web::post().to(browser_session_history))
             .route("/{id}/resize", web::post().to(resize_browser_session))
@@ -359,6 +363,23 @@ async fn prepare_login_completion(
     let manifest = profile
         .as_ref()
         .and_then(|_| state.plugin_loader.get_plugin(&session.platform).cloned());
+    if session.purpose == BrowserSessionPurpose::HumanVerification {
+        if let Some(profile) = profile.as_ref() {
+            let account = session
+                .account_id
+                .as_deref()
+                .and_then(|id| state.store.account_by_id(id));
+            if !account.is_some_and(|a| {
+                a.platform == session.platform
+                    && a.profile_dir == session.profile_dir
+                    && (a.policy.user_id.is_empty() || a.policy.user_id == profile.user_id)
+            }) {
+                return Err(login_conflict_response(
+                    "验证账号与原账号不一致，请核对登录账号".into(),
+                ));
+            }
+        }
+    }
     if let Some(manifest) = manifest.as_ref() {
         crate::account_login_credentials::capture_if_configured(state, session, manifest)
             .await

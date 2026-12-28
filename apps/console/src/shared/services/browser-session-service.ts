@@ -153,6 +153,12 @@ export function showTaskVerification(taskId: string) {
   )
 }
 
+export function verificationReady(id: string) {
+  return apiGet<{ supported: boolean; ready: boolean }>(
+    `/api/browser-sessions/${encodeURIComponent(id)}/verification-ready`
+  )
+}
+
 export async function cancelBrowserSession(id: string): Promise<void> {
   await apiPost(`/api/browser-sessions/${id}/cancel`)
 }

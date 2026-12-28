@@ -69,6 +69,9 @@ pub(super) fn runnable(state: &crate::ServerState, job: &GenerationJobRecord) ->
     let Some(task) = state.store.task_by_id(&job.task_id) else {
         return true;
     };
+    if task.status == "verification_required" {
+        return false;
+    }
     if state
         .store
         .list_tasks(Some(&task.platform))

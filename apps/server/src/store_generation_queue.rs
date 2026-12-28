@@ -184,7 +184,9 @@ impl AppStore {
             job.next_attempt_at = now.to_rfc3339();
             job.updated_at = now.to_rfc3339();
             if let Some(task) = tasks.iter_mut().find(|task| task.id == job.task_id) {
-                task.status = "pending".to_string();
+                if task.status != "verification_required" {
+                    task.status = "pending".to_string();
+                }
                 task.completed_at = None;
             }
             recovered += 1;
@@ -225,8 +227,10 @@ impl AppStore {
         job.lease_until = None;
         job.updated_at = Utc::now().to_rfc3339();
         if let Some(task) = tasks.iter_mut().find(|task| task.id == task_id) {
-            task.status = "pending".to_string();
-            task.error_message = Some(error_summary.to_string());
+            if task.status != "verification_required" {
+                task.status = "pending".to_string();
+                task.error_message = Some(error_summary.to_string());
+            }
             task.completed_at = None;
         }
         drop(jobs);

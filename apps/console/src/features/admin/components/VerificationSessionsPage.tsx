@@ -8,6 +8,7 @@ import {
   completeBrowserSession,
   fetchBrowserSession,
   showTaskVerification,
+  verificationReady,
   type BrowserHistoryAction,
   type BrowserSession,
 } from '@/shared/services/browser-session-service'
@@ -48,7 +49,9 @@ export default function VerificationSessionsPage({
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
+  const [syncMessage, setSyncMessage] = useState('')
   const openedTask = useRef<string | null>(null)
+  const syncAttempt = useRef<string | null>(null)
   const pageRef = useRef<HTMLDivElement>(null)
 
   const load = useCallback(async () => {
@@ -101,6 +104,8 @@ export default function VerificationSessionsPage({
 
   const openSession = async (item: BrowserSessionItem) => {
     try {
+      syncAttempt.current = null
+      setSyncMessage('')
       setNotice('')
       setActiveSession(await fetchBrowserSession(item.id))
     } catch {
@@ -112,9 +117,11 @@ export default function VerificationSessionsPage({
     if (busy) return
     setBusy(true)
     setErrorText('')
+    setSyncMessage('')
     setNotice('')
     try {
       const result = await showTaskVerification(taskId)
+      syncAttempt.current = null
       openedTask.current = taskId
       setActiveSession(result.session)
       setNotice(result.notice)
@@ -133,19 +140,53 @@ export default function VerificationSessionsPage({
     void load()
   }
 
-  const completeSession = async () => {
+  const completeSession = useCallback(async () => {
     if (!activeSession || busy) return
     setBusy(true)
     try {
       await completeBrowserSession(activeSession.id)
       setActiveSession(null)
+      if (activeSession.purpose === 'human_verification')
+        setSyncMessage('验证状态已同步，请返回原应用查看任务状态。')
       await load()
     } catch (error) {
       setNotice(error instanceof Error ? error.message : '验证尚未完成，请重试')
     } finally {
       setBusy(false)
     }
-  }
+  }, [activeSession, busy, load])
+
+  useEffect(() => {
+    if (
+      activeSession?.purpose !== 'human_verification' ||
+      !activeSession.task_id ||
+      busy ||
+      cancelConfirmOpen
+    )
+      return
+    let closed = false
+    let timer: number
+    const check = async () => {
+      try {
+        const status = await verificationReady(activeSession.id)
+        if (closed || !status.supported) return
+        if (status.ready && syncAttempt.current !== activeSession.id) {
+          syncAttempt.current = activeSession.id
+          await completeSession()
+          return
+        }
+        if (status.ready) return
+      } catch {
+        // 浏览器重连期间保留手动确认入口。
+      }
+      if (!closed) timer = window.setTimeout(check, 4000)
+    }
+    timer = window.setTimeout(check, 2000)
+    return () => {
+      closed = true
+      window.clearTimeout(timer)
+    }
+  }, [activeSession, busy, cancelConfirmOpen, completeSession])
 
   const cancelSession = async () => {
     if (!activeSession) return
@@ -168,14 +209,15 @@ export default function VerificationSessionsPage({
         </KtButton>
       </div>
       <div style={cardStyle}>
+        {syncMessage && <div role="status">{syncMessage}</div>}
         <KtAsyncState
           loading={loading}
           error={errorText}
-          empty={!loading && items.length === 0}
+          empty={!syncMessage && !loading && items.length === 0}
           emptyText={emptyText(targetTaskId)}
           onRetry={load}
         />
-        {!loading && items.length === 0 && targetTaskId && (
+        {!syncMessage && !loading && items.length === 0 && targetTaskId && (
           <KtButton disabled={busy} onClick={() => showVerification(targetTaskId)}>
             {busy ? '正在恢复验证窗口…' : '恢复验证窗口'}
           </KtButton>

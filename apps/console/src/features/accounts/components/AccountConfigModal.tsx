@@ -142,7 +142,7 @@ export default function AccountConfigModal({
       text_daily_limit: parseIntField(textDaily, '文本每日限额', 0),
       text_total_limit: parseIntField(textTotal, '文本总限额', 0),
       tier,
-      concurrency_limit: parseIntField(concurrency, '并发数', 1, 10),
+      concurrency_limit: parseIntField(concurrency, '媒体并发数', 0),
       daily_limit: parseIntField(dailyLimit, '每日限额', 0),
       total_limit: parseIntField(totalLimit, '总限额', 0),
       task_interval_seconds: parseIntField(taskInterval, '任务间隔', 0),
@@ -268,7 +268,7 @@ export default function AccountConfigModal({
                           <KtInput
                             aria-label={`${row.label}${['并发', '每日限额', '累计限额'][i]}`}
                             type="number"
-                            min={row.label === '图片 / 媒体' && i === 0 ? 1 : 0}
+                            min={0}
                             value={value}
                             onChange={(e) => set(e.target.value)}
                           />
@@ -280,8 +280,8 @@ export default function AccountConfigModal({
               </table>
             </div>
             <div style={labelStyle}>
-              这里设置的是本地调度限制，文本并发、每日及累计限额为 0
-              表示不限；上游额度按账号实际返回的信息显示。
+              媒体并发、文本并发、每日及累计限额为 0
+              表示不限。这里仅设置本地调度限制，上游额度以平台为准。
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
               <label style={fieldStyle}>
