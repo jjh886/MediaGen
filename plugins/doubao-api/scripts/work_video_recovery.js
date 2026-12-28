@@ -1,5 +1,5 @@
 // 只在原会话明确表示没有调用工具时补一次指令。超时、缺素材、审核失败或提交状态不明均不补发。
-function doubaoVideoNoTool(messages, user, replies) {
+function doubaoVideoNoTool(messages, user, replies, model) {
   if (!user || !user.message_id || replies.length !== 1 || messages.length !== 2) return false
   const reply = replies[0]
   const ext = reply.ext || {}
@@ -24,26 +24,51 @@ function doubaoVideoNoTool(messages, user, replies) {
     .map((b) => b.content?.text_block?.text || '')
     .join('')
     .trim()
-  const start = text.replace(/\*/g, '').slice(0, 200)
+  const start = text.replace(/[\s*`]/g, '').slice(0, 200)
+  const refusal = start.match(/^(?:很?抱歉[，,。]*)?(?:我当前|当前我|我目前|目前我)(.+)/)?.[1]
+  if (
+    !refusal ||
+    /已经?(?:提交|受理|生成)|正在生成|排队中|审核|违规|验证|授权|余额|充值|配额|额度不足|额外付费|缺少素材|素材缺失/.test(
+      text
+    )
+  )
+    return false
   return (
-    /^(?:很?抱歉[，,。 ]*)?(?:我当前|当前我|我目前|目前我)(?:没有(?:可直接调用的)?\s*(?:video_generation\s*(?:这个)?(?:视频)?|视频)生成(?:工具|接口)[，,。 ]*无法(?:直接|按)|无法直接调用内置视频生成技能)/.test(
-      start
-    ) &&
-    !/已提交|已受理|已生成|正在生成|排队中|审核|违规|验证|授权|余额|充值|配额|额度不足/.test(text)
+    /^(?:没有(?:可直接调用的)?(?:video_generation(?:这个)?(?:视频)?|视频)生成(?:工具|接口)[，,。]*无法(?:直接|按)|无法直接调用内置视频生成技能)/.test(
+      refusal
+    ) ||
+    (!!model &&
+      refusal.startsWith(
+        `没办法直接调用${model}模型执行这条视频生成任务，我可以帮你把这份提示词整理成`
+      ))
   )
 }
 
-function doubaoVideoResumeTool(session, conversationId, options) {
+function doubaoVideoResumeTool(session, conversationId, options, input) {
   const saved = host.checkpoint()
   if (
     !saved.allow_tool_followup ||
     saved.tool_followup ||
     saved.ask_id ||
     saved.spec_ask_ids?.length ||
+    !input?.prompt ||
     saved.conversation_id !== conversationId ||
     saved.phase !== 'accepted'
   )
     throw new Error('work_media_incomplete: 豆包工作未调用视频生成工具，未重复提交')
+  // 续办可能被分配给没有上一轮上下文的助手。用原任务输入组装完整消息。
+  const references = doubaoUploadReferences(input.ctx, session, input.selected, input.references)
+  if (references.length !== saved.reference_count)
+    throw new Error('work_media_incomplete: 续办时参考素材不完整，未重新提交')
+  const referenceOptions = doubaoWorkReferenceOptions(references)
+  // 重新登记耗时期间可能已收到成片或人工回复，发送前再次核对。
+  const messages = doubaoHistory(session, conversationId)
+  const { user, replies } = doubaoWorkTurn(messages, saved.local_message_id)
+  if (
+    replies.some(doubaoVideoPending) ||
+    !doubaoVideoNoTool(messages, user, replies, options.model)
+  )
+    return
   const info = doubaoImRequest(session, '/im/conversation/info', 1110, {
     get_conv_info_uplink_body: {
       conversation_id: conversationId,
@@ -58,8 +83,9 @@ function doubaoVideoResumeTool(session, conversationId, options) {
     throw new Error('work_media_incomplete: 无法核对原视频会话，未重复提交')
   const prompt =
     doubaoVideoInstruction(options) +
-    '沿用上一条的全部附件和分镜，直接交付成片。若已提交，只取回原成片，不再生成。'
-  const payload = doubaoContinuationPayload(conversation, prompt)
+    input.prompt.replace(/[。！？]+$/, '') +
+    '。请直接制作成片，不要整理提示词。若已提交，只取回原成片，不再生成。'
+  const payload = doubaoContinuationPayload(conversation, prompt, referenceOptions)
   // 先持久化防重标记。进程重启后即使没拿到回执也不会再次补发。
   host.checkpoint({ ...saved, tool_followup: true })
   try {

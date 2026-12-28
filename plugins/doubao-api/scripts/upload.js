@@ -176,8 +176,12 @@ function doubaoUploadAttempt(session, file, attempt) {
   return committed.Results[0].Uri
 }
 
-function doubaoPrepareAttachment(session, file, messageId) {
-  const uri = doubaoUploadBinary(session, file)
+function doubaoPrepareAttachment(
+  session,
+  file,
+  messageId,
+  uri = doubaoUploadBinary(session, file)
+) {
   const identifier = apiTextUuid()
   const isImage = file.mime_type.startsWith('image/')
   if (file.mime_type.startsWith('audio/')) {
@@ -267,7 +271,7 @@ function doubaoPrepareAttachment(session, file, messageId) {
   }
 }
 
-function doubaoUploadReferences(ctx, session, selected) {
+function doubaoUploadReferences(ctx, session, selected, previous = []) {
   const videos = ctx.ref_video_locals || []
   const paths = ctx.ref_image_locals || []
   const dataUrls = ctx.ref_image_dataurls || []
@@ -296,7 +300,11 @@ function doubaoUploadReferences(ctx, session, selected) {
       throw new Error('invalid_input: 豆包参考图须为PNG、JPEG 或 WebP')
     }
     file.name = '参考图' + (index + 1) + '.' + file.mime_type.split('/')[1]
-    references.push(doubaoPrepareAttachment(session, file, messageId))
+    // 同一次执行的续办可复用已入库的文件，附件标识仍须按新消息重新登记。
+    const prior = previous[index]
+    references.push(
+      doubaoPrepareAttachment(session, file, messageId, prior?.is_image ? prior.uri : undefined)
+    )
   }
   for (const path of ctx.ref_audio_locals || []) {
     const ext = path.split('.').pop().toLowerCase()
@@ -308,7 +316,10 @@ function doubaoUploadReferences(ctx, session, selected) {
       mime_type: ext === 'wav' ? 'audio/wav' : 'audio/mpeg',
     }
     doubaoInspectAudio(file)
-    references.push(doubaoPrepareAttachment(session, file, messageId))
+    const prior = previous[references.length]
+    references.push(
+      doubaoPrepareAttachment(session, file, messageId, prior?.is_audio ? prior.uri : undefined)
+    )
   }
   for (const path of videos)
     references.push(doubaoUploadVideoReference(session, path, messageId, selected))

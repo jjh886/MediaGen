@@ -39,16 +39,19 @@ function doubaoWorkPayload(prompt, selected, options, references) {
     ? doubaoVideoInstruction(options)
     : `给我生成${options.count || 1}张图片，比例 ${options.ratio}，模型 ${selected.work}。\n[创意设计](skill://${skillName}?type=2&id=344492585218)\n`
   const instruction = action + prompt.replace(/[。！？]+$/, '') + '。直接生成，不要询问。'
-  // 上传登记、工具指令和历史回执须对应同一条用户消息，附件块排在文字块前。
+  return doubaoPayload(instruction, { skillName, ...doubaoWorkReferenceOptions(references) })
+}
+
+// 上传登记、工具指令和历史回执须对应同一条用户消息，附件块排在文字块前。
+function doubaoWorkReferenceOptions(references) {
   const messageId = references[0]?.message_id
   if (references.length && (!messageId || references.some((file) => file.message_id !== messageId)))
     throw new Error('upload_failed: 参考素材登记不完整，未提交生成')
-  return doubaoPayload(instruction, {
-    skillName,
+  return {
     references: doubaoReferenceBlocks(references, true),
     reference_message_id: messageId,
     inlineReferences: true,
-  })
+  }
 }
 
 // 只认平台明确标注的推荐，不把第一项、默认焦点或回车图标当成推荐。
@@ -328,7 +331,16 @@ function doubaoWorkCreations(replies, selected, count) {
   }
 }
 
-function doubaoWorkWait(session, conversationId, selected, options) {
+function doubaoWorkTurn(messages, localId) {
+  const user = messages.find((m) => Number(m.user_type) === 1 && m.local_message_id === localId)
+  const replies = messages.filter(
+    (m) =>
+      Number(m.user_type) === 2 && user?.message_id && m.bot_reply_message_id === user.message_id
+  )
+  return { user, replies }
+}
+
+function doubaoWorkWait(session, conversationId, selected, options, input) {
   const count = options.count || 1
   if (!/^\d+$/.test(String(conversationId)))
     throw new Error('PROVIDER_SUBMISSION_UNKNOWN: 豆包工作未返回有效会话编号')
@@ -352,14 +364,10 @@ function doubaoWorkWait(session, conversationId, selected, options) {
       host.sleep(5000)
       continue
     }
-    const user = messages.find((m) => Number(m.user_type) === 1 && m.local_message_id === localId)
-    const replies = messages.filter(
-      (m) =>
-        Number(m.user_type) === 2 && user?.message_id && m.bot_reply_message_id === user.message_id
-    )
+    const { user, replies } = doubaoWorkTurn(messages, localId)
     if (video && replies.some(doubaoVideoPending)) pending = true
-    if (video && !pending && doubaoVideoNoTool(messages, user, replies)) {
-      doubaoVideoResumeTool(session, conversationId, options)
+    if (video && !pending && doubaoVideoNoTool(messages, user, replies, options.model)) {
+      doubaoVideoResumeTool(session, conversationId, options, input)
       localId = host.checkpoint().local_message_id
       finishedAt = undefined
       continue
@@ -401,8 +409,10 @@ function doubaoWorkGenerate(ctx, selected, prompt) {
   const session = apiSessionRead(ctx)
   doubaoRequireVerified(session)
   doubaoStartHeartbeats(session)
+  const input = { ctx, prompt, selected }
   if (!conversationId) {
     const references = doubaoUploadReferences(ctx, session, selected)
+    input.references = references
     const payload = doubaoWorkPayload(prompt, selected, options, references)
     host.checkpoint({
       phase: 'ready',
@@ -426,7 +436,7 @@ function doubaoWorkGenerate(ctx, selected, prompt) {
         throw error
     }
   }
-  const items = doubaoWorkWait(session, conversationId, selected, options)
+  const items = doubaoWorkWait(session, conversationId, selected, options, input)
   const result = {
     success: true,
     status: 'done',
