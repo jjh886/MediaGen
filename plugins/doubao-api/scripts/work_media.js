@@ -29,7 +29,7 @@ function doubaoWorkOptions(ctx, selected) {
 
 // 视频只表达创作需求和规格，由工作模式调度，不附加商店技能链接。
 function doubaoVideoInstruction(options) {
-  return `生成一条视频，${options.resolution}，${options.duration} 秒，比例 ${options.ratio}，模型 ${options.model}。`
+  return `使用工作模式，生成一条视频，${options.resolution}，${options.duration} 秒，比例 ${options.ratio}，模型 ${options.model}。正文如有冲突，以开头参数为准，分镜按总时长等比调整。\n`
 }
 
 function doubaoWorkPayload(prompt, selected, options, references) {
@@ -69,7 +69,7 @@ function doubaoVideoRecommended(question, option) {
   )
 }
 
-function doubaoVideoChoiceValue(option, model) {
+function doubaoVideoChoiceValue(option, field) {
   const label = String(option.label || '')
     .toLowerCase()
     .replace(/^(?:推荐[：:\s]+|[（(【\[]推荐[）)】\]])|(?:[（(【\[]推荐[）)】\]]|\s推荐)$/g, '')
@@ -79,7 +79,9 @@ function doubaoVideoChoiceValue(option, model) {
       /(?:为准|生成|[（(](?:按(?:开头|正文)(?:指定|要求|参数)?|按\d+镜卡点|等比(?:调整|拉伸|缩放)(?:分镜)?)[）)])$/,
       ''
     )
-  if (model) {
+  if (field === 'ratio') return label.replace('：', ':')
+  if (field === 'resolution') return label
+  if (field === 'model') {
     const m = label.match(
       /^(?:seedance[_.-]?)?v?(\d)[_.-](\d)(?:[_.-]?(flash|fast|mini|pro|std))?$/
     )
@@ -98,24 +100,22 @@ function doubaoVideoChoiceValue(option, model) {
 function doubaoVideoSpecChoice(question, options, decisions) {
   const title = question.title || ''
   const topic = String(title).split(/[？?。\n]/)[0]
-  if (
-    /音频|配乐|参考视频|素材|镜头时长|分镜时长|字幕|单镜|分段|首帧|尾帧|分辨率|画幅|比例/.test(
-      topic
-    )
+  if (/音频|配乐|参考|素材|镜头|分镜|字幕|单镜|分段|首帧|尾帧/.test(topic)) return null
+  const fields = []
+  if (/时长|片长|秒数|多少秒/.test(topic)) fields.push('duration')
+  if (/分辨率|清晰度/.test(topic)) fields.push('resolution')
+  if (/画幅|宽高比|画面比例|视频比例|^比例/.test(topic)) fields.push('ratio')
+  if (/模型|型号/.test(topic) || (!fields.length && /版本/.test(topic))) fields.push('model')
+  const [field] = fields
+  if (fields.length !== 1 || !options[field] || Object.hasOwn(decisions, field)) return null
+  // 推荐只在符合所选规格的选项之间生效，不能覆盖用户提交的参数。
+  const matches = question.options.filter(
+    (o) => doubaoVideoChoiceValue(o, field) === options[field]
   )
-    return null
-  const duration = /时长|片长|秒数|多少秒/.test(topic)
-  const model = /模型|型号/.test(topic) || (!duration && /版本/.test(topic))
-  const field = model ? 'model' : 'duration'
-  if (model === duration || Object.hasOwn(decisions, field)) return null
-  const recommended = question.options.filter((o) => doubaoVideoRecommended(question, o))
-  const matches = recommended.length
-    ? recommended
-    : question.options.filter((o) => doubaoVideoChoiceValue(o, model) === options[field])
-  if (matches.length !== 1) return null
-  const choice = matches[0]
-  const value = doubaoVideoChoiceValue(choice, model)
-  if (!value) return null
+  const recommended = matches.filter((o) => doubaoVideoRecommended(question, o))
+  const choice =
+    recommended.length === 1 ? recommended[0] : matches.length === 1 ? matches[0] : null
+  if (!choice) return null
   const context = [title, question.description, choice.description].join(' ')
   if (
     /充值|付费|购买|开通|升级套餐|支付|人民币|现金|银行卡|验证码|人机验证|授权|合规|缺少|缺失|未找到|忽略素材|舍弃|删减|去掉|截断|更换模型|不支持|额外扣费|多条|拆分生成/.test(
@@ -123,13 +123,13 @@ function doubaoVideoSpecChoice(question, options, decisions) {
     )
   )
     return null
-  decisions[field] = value
+  decisions[field] = options[field]
   return choice.option_id
 }
 
-// 只接受原任务的型号与总时长单选题。整张卡逐题核对，不能只提交其中一部分。
+// 只接受与原任务四项参数一致的单选题。整张卡逐题核对，不能只提交其中一部分。
 function doubaoVideoSpecAnswers(card, options, saved) {
-  if (!Array.isArray(card.questions) || card.questions.length > 2) return null
+  if (!Array.isArray(card.questions) || card.questions.length > 4) return null
   const decisions = { ...saved.spec_decisions }
   const questions = []
   for (const question of card.questions) {
@@ -149,12 +149,7 @@ function doubaoVideoSpecAnswers(card, options, saved) {
     const answer = { question_id: question.question_id, status: 2, selected_option_ids: [id] }
     questions.push({ ...question, answer })
   }
-  const resolved = { ...options, ...decisions }
-  if (
-    resolved.duration < 4 ||
-    resolved.duration > (resolved.model === 'seedance-2-0-fast' ? 15 : 30)
-  )
-    return null
+  if (Object.keys(decisions).some((field) => decisions[field] !== options[field])) return null
   return { questions, decisions }
 }
 
@@ -177,7 +172,6 @@ function doubaoWorkConfirm(session, state, options) {
       continue
     }
     // 规格澄清不代表扣点确认，仍按原规则单独核对。
-    const expected = { ...options, ...saved.spec_decisions }
     const question = card.questions[0]
     const title = question.title || ''
     const choices = question.options || []
@@ -196,7 +190,7 @@ function doubaoWorkConfirm(session, state, options) {
           name
             .replace(/^seedance[_.-]?v?/, 'seedance-')
             .replace(/[_.]/g, '-')
-            .replace(/(\d)(flash|fast|mini|pro|std)$/, '$1-$2') === expected.model
+            .replace(/(\d)(flash|fast|mini|pro|std)$/, '$1-$2') === options.model
       )
     const titleOk =
       /^确认是否生成视频[？?](?:(?:本次)?额度(?:预估)?工具(?:当前|暂时|暂)?不可用[，,。]?(?:未取得预估消耗数值|(?:暂无法预估消耗[，,])?实际(?:消耗|扣费)以生成(?:结果|后扣费|后实际扣费)(?:与额度计算)?为准[，,。]?(?:仅使用订阅额度)?)|本次预计消耗\s*\d+(?:\.\d+)?\s*(?:点|订阅|免费|团队订阅)\s*(?:点|额度)?)?[。？?]?$/.test(
@@ -206,6 +200,15 @@ function doubaoWorkConfirm(session, state, options) {
       const specs = plan.match(pattern) || []
       return specs.length > 0 && specs.every((x) => x === value)
     }
+    // 分镜或参考音频也可能出现所选秒数，不能据此确认另一个总时长。
+    const totals = [
+      ...plan.matchAll(
+        /(?:总时长|成片时长|视频时长|片长|(?:^|[，,。；;])时长)[:为]?(\d+(?:\.\d+)?)秒/g
+      ),
+    ]
+    const durationOK = totals.length
+      ? totals.every((m) => Number(m[1]) === options.duration)
+      : matches(/\d+(?:\.\d+)?秒/g, options.duration + '秒')
     if (
       saved.ask_id ||
       card.questions.length !== 1 ||
@@ -221,7 +224,7 @@ function doubaoWorkConfirm(session, state, options) {
       !matches(/\d+:\d+/g, options.ratio) ||
       !matches(/\d{3,4}p/g, options.resolution) ||
       !matches(/\d+条/g, '1条') ||
-      !new RegExp('(?:^|[^0-9.])' + expected.duration + '秒').test(plan) ||
+      !durationOK ||
       /充值|额外付费|购买|升级套餐|修改规格|素材缺失|未找到|更换模型|开通|支付|人民币|现金|银行卡|验证码/.test(
         plan
       )
