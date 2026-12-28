@@ -26,7 +26,7 @@ function doubaoVideoNoTool(messages, user, replies) {
     .trim()
     .slice(0, 200)
   return (
-    /^(?:很?抱歉[，,。 ]*)?(?:我当前|当前我)没有可直接调用的\s*video_generation\s*(?:视频)?生成(?:工具|接口)[，,。 ]*无法(?:直接|按你指定)/.test(
+    /^(?:很?抱歉[，,。 ]*)?(?:我当前|当前我)没有(?:可直接调用的)?\s*(?:video_generation\s*(?:这个)?(?:视频)?|视频)生成(?:工具|接口)[，,。 ]*无法(?:直接|按)/.test(
       start
     ) && !/已提交|正在生成|排队中|审核|违规|验证|授权|余额|充值|配额|额度不足/.test(start)
   )
