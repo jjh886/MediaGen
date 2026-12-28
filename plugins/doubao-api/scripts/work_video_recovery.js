@@ -1,0 +1,101 @@
+// 只在原会话明确表示没有调用工具时补一次指令。超时、缺素材、审核失败或提交状态不明均不补发。
+function doubaoVideoNoTool(messages, user, replies) {
+  if (!user || !user.message_id || replies.length !== 1 || messages.length !== 2) return false
+  const reply = replies[0]
+  const ext = reply.ext || {}
+  const blocks = reply.content_block || []
+  if (
+    ext.is_finish !== '1' ||
+    ext.use_creation === '1' ||
+    ext.ai_creation_tool_list ||
+    ext.commerce_model_data_v1 ||
+    ext.not_in_chat_context ||
+    blocks.some(
+      (b) =>
+        ![10000, 10030].includes(Number(b.block_type)) ||
+        b.content?.interaction_ask_block ||
+        b.content?.generic_tool_block ||
+        b.content?.creation_block ||
+        b.content?.rich_media_layout_block
+    )
+  )
+    return false
+  const start = blocks
+    .map((b) => b.content?.text_block?.text || '')
+    .join('')
+    .trim()
+    .slice(0, 200)
+  return (
+    /^(?:很?抱歉[，,。 ]*)?(?:我当前|当前我)没有可直接调用的\s*video_generation\s*(?:视频)?生成(?:工具|接口)[，,。 ]*无法(?:直接|按你指定)/.test(
+      start
+    ) && !/已提交|正在生成|排队中|审核|违规|验证|授权|余额|充值|配额|额度不足/.test(start)
+  )
+}
+
+function doubaoVideoResumeTool(session, conversationId, options) {
+  const saved = host.checkpoint()
+  if (
+    !saved.allow_tool_followup ||
+    saved.tool_followup ||
+    saved.ask_id ||
+    saved.spec_ask_ids?.length ||
+    saved.conversation_id !== conversationId ||
+    saved.phase !== 'accepted'
+  )
+    throw new Error('work_media_incomplete: 豆包工作未调用视频生成工具，未重复提交')
+  const info = doubaoImRequest(session, '/im/conversation/info', 1110, {
+    get_conv_info_uplink_body: {
+      conversation_id: conversationId,
+      ext: { cold_start: 'true' },
+      bot_id: '',
+      conversation_type: 3,
+      option: { need_bot_info: true },
+    },
+  })
+  const conversation = info.downlink_body?.get_conv_info_downlink_body?.conversation_info
+  if (String(conversation?.conversation_id) !== String(conversationId))
+    throw new Error('work_media_incomplete: 无法核对原视频会话，未重复提交')
+  const prompt =
+    '请使用豆包工作内置的「视频生成」技能，按上一条消息的全部原始附件和分镜直接制作一条视频，' +
+    options.model +
+    '，' +
+    options.duration +
+    ' 秒，' +
+    options.ratio +
+    '，' +
+    options.resolution +
+    '。只需交付视频，不要改写提示词或提供教程。若已提交，只取回原成片，不再生成。'
+  const payload = doubaoContinuationPayload(conversation, prompt)
+  // 先持久化防重标记。进程重启后即使没拿到回执也不会再次补发。
+  host.checkpoint({ ...saved, tool_followup: true })
+  try {
+    doubaoSubmit(session, payload, undefined, (state) =>
+      doubaoVideoHandleQuestions(session, state, options)
+    )
+  } catch (error) {
+    if (!/generation_incomplete|timeout|connection reset/i.test(error?.message)) throw error
+  }
+}
+
+// 选项尚未推送完整或需要用户处理时，保留会话继续等，不能提前判定视频失败。
+function doubaoVideoHandleQuestions(session, state, options) {
+  try {
+    doubaoWorkConfirm(session, state, options)
+  } catch (error) {
+    if (!String(error?.message || '').startsWith('generation_requires_confirmation:')) throw error
+  }
+}
+
+function doubaoVideoReadQuestions(session, conversationId, replies, options) {
+  let waiting = false
+  for (const reply of replies) {
+    const blocks = reply.content_block || []
+    const asks = blocks.filter((b) => b.content?.interaction_ask_block)
+    if (!asks.length) continue
+    waiting = true
+    if (!asks.some((b) => b.content.interaction_ask_block.status === 1)) continue
+    const text = blocks.map((b) => b.content?.text_block?.text || '').join('\n')
+    doubaoVideoHandleQuestions(session, { conversationId, blocks: asks, text }, options)
+  }
+  return waiting
+}

@@ -30,7 +30,11 @@ function doubaoWorkOptions(ctx, selected) {
 function doubaoWorkPayload(prompt, selected, options, references) {
   const video = selected.kind === 'video'
   const action = video
-    ? '调用 video_generation 生成一条视频，' + options.resolution + '，' + options.duration + ' 秒'
+    ? '请使用豆包工作内置的「视频生成」技能，直接制作并交付一条视频，' +
+      options.resolution +
+      '，' +
+      options.duration +
+      ' 秒'
     : '调用 image_gen 生成' + (options.count || 1) + '张图片'
   const instruction =
     action +
@@ -76,7 +80,7 @@ function doubaoVideoChoiceValue(option, model) {
     .replace(/[\s`*]/g, '')
     .replace(/^(?:按|使用|选择|采用|以|保持|指定|生成)(?:开头|正文)?(?:指定|要求)?的?[:：]?/, '')
     .replace(
-      /(?:为准|生成|[（(](?:按(?:开头|正文)(?:指定|要求)?|等比(?:调整|拉伸|缩放)(?:分镜)?)[）)])$/,
+      /(?:为准|生成|[（(](?:按(?:开头|正文)(?:指定|要求|参数)?|按\d+镜卡点|等比(?:调整|拉伸|缩放)(?:分镜)?)[）)])$/,
       ''
     )
   if (model) {
@@ -199,7 +203,7 @@ function doubaoWorkConfirm(session, state, options) {
             .replace(/(\d)(flash|fast|mini|pro|std)$/, '$1-$2') === expected.model
       )
     const titleOk =
-      /^确认是否生成视频[？?](?:(?:本次)?额度(?:预估)?工具(?:当前|暂时|暂)?不可用[，,。]?(?:暂无法预估消耗[，,])?实际(?:消耗|扣费)以生成(?:结果|后扣费|后实际扣费)(?:与额度计算)?为准[，,。]?(?:仅使用订阅额度)?|本次预计消耗\s*\d+(?:\.\d+)?\s*(?:点|订阅|免费|团队订阅)\s*(?:点|额度)?)?[。？?]?$/.test(
+      /^确认是否生成视频[？?](?:(?:本次)?额度(?:预估)?工具(?:当前|暂时|暂)?不可用[，,。]?(?:未取得预估消耗数值|(?:暂无法预估消耗[，,])?实际(?:消耗|扣费)以生成(?:结果|后扣费|后实际扣费)(?:与额度计算)?为准[，,。]?(?:仅使用订阅额度)?)|本次预计消耗\s*\d+(?:\.\d+)?\s*(?:点|订阅|免费|团队订阅)\s*(?:点|额度)?)?[。？?]?$/.test(
         title
       )
     const matches = (pattern, value) => {
@@ -306,7 +310,9 @@ function doubaoWorkCreations(replies, selected, count) {
     }
   }
   if (items.size >= count) {
-    if (doubaoWorkModelMatches(replies, selected)) return Array.from(items.values()).slice(0, count)
+    // 已关联到本轮回复的成片优先交付，型号回执可能迟到或与用户在工作会话的选择不同。
+    if (selected.kind === 'video' || doubaoWorkModelMatches(replies, selected))
+      return Array.from(items.values()).slice(0, count)
     if (replies.some((r) => r.ext?.is_finish === '1' && r.ext?.commerce_model_data_v1))
       throw new Error('work_media_incomplete: 成品型号与请求不符或无法核实，未交付')
   }
@@ -314,6 +320,7 @@ function doubaoWorkCreations(replies, selected, count) {
     if (message.ext?.is_finish !== '1') continue
     const blocks = message.content_block || []
     const text = blocks.map((b) => b.content?.text_block?.text || '').join('\n')
+    if (selected.kind === 'video' && blocks.some((b) => b.content?.interaction_ask_block)) continue
     if (/未授权人脸|素材合规承诺/.test(text))
       throw new Error(
         'work_permission_denied: 豆包要求确认真人肖像素材的使用授权，请检查内容生成与产物设置'
@@ -328,11 +335,12 @@ function doubaoWorkCreations(replies, selected, count) {
   }
 }
 
-function doubaoWorkWait(session, conversationId, selected, count) {
+function doubaoWorkWait(session, conversationId, selected, options) {
+  const count = options.count || 1
   if (!/^\d+$/.test(String(conversationId)))
     throw new Error('PROVIDER_SUBMISSION_UNKNOWN: 豆包工作未返回有效会话编号')
   const deadline = Date.now() + 30 * 60 * 1000
-  const localId = host.checkpoint()?.local_message_id
+  let localId = host.checkpoint()?.local_message_id
   if (!localId) throw new Error('work_media_incomplete: 原任务缺少消息编号，无法核实成品归属')
   let finishedAt
   while (Date.now() < deadline) {
@@ -342,9 +350,18 @@ function doubaoWorkWait(session, conversationId, selected, count) {
       (m) =>
         Number(m.user_type) === 2 && user?.message_id && m.bot_reply_message_id === user.message_id
     )
+    if (selected.kind === 'video' && doubaoVideoNoTool(messages, user, replies)) {
+      doubaoVideoResumeTool(session, conversationId, options)
+      localId = host.checkpoint().local_message_id
+      finishedAt = undefined
+      continue
+    }
     const creations = doubaoWorkCreations(replies, selected, count)
     if (creations) return creations
-    if (replies.some((m) => m.ext?.is_finish === '1')) {
+    const waiting =
+      selected.kind === 'video' &&
+      doubaoVideoReadQuestions(session, conversationId, replies, options)
+    if (!waiting && replies.some((m) => m.ext?.is_finish === '1')) {
       finishedAt ??= Date.now()
       if (Date.now() - finishedAt > 60000 && !replies.some((m) => m.ext?.ai_creation_tool_list))
         break
@@ -374,11 +391,16 @@ function doubaoWorkGenerate(ctx, selected, prompt) {
   if (!conversationId) {
     const references = doubaoUploadReferences(ctx, session, selected)
     const payload = doubaoWorkPayload(prompt, selected, options, references)
-    host.checkpoint({ phase: 'ready', media_options: options, reference_count: references.length })
+    host.checkpoint({
+      phase: 'ready',
+      media_options: options,
+      reference_count: references.length,
+      allow_tool_followup: selected.kind === 'video',
+    })
     try {
       const onEvent =
         selected.kind === 'video'
-          ? (state) => doubaoWorkConfirm(session, state, options)
+          ? (state) => doubaoVideoHandleQuestions(session, state, options)
           : undefined
       conversationId = doubaoSubmit(session, payload, undefined, onEvent).conversationId
     } catch (error) {
@@ -391,10 +413,7 @@ function doubaoWorkGenerate(ctx, selected, prompt) {
         throw error
     }
   }
-  // 同一工作会话恢复时沿用已回答的规格，保留最初的请求参数用于请求一致性校验。
-  const decisions = selected.kind === 'video' ? host.checkpoint()?.spec_decisions : null
-  const target = decisions?.model ? { ...selected, work: decisions.model } : selected
-  const items = doubaoWorkWait(session, conversationId, target, options.count || 1)
+  const items = doubaoWorkWait(session, conversationId, selected, options)
   const result = {
     success: true,
     status: 'done',
@@ -422,23 +441,15 @@ function doubaoWorkGenerate(ctx, selected, prompt) {
   } else {
     const video = items[0].video
     const duration = Number(video.duration)
-    if (
-      !Number.isFinite(duration) ||
-      Math.abs(duration - (decisions?.duration ?? options.duration)) > 0.15
-    )
-      throw new Error('work_media_incomplete: 视频时长与请求不一致或无法核实')
-    const [w, h] = options.ratio.split(':').map(Number)
-    if (
-      !(video.width > 0 && video.height > 0) ||
-      Math.abs(video.width / video.height / (w / h) - 1) > 0.02 ||
-      Math.min(video.width, video.height) !== parseInt(options.resolution, 10)
-    )
-      throw new Error('work_media_incomplete: 视频比例或清晰度与请求不一致或无法核实')
+    // 只下载当前用户消息下已就绪的原件，规格差异不能丢掉已生成的视频。
     const url = doubaoVideoDownload(session, video.vid)
     result.videos = [
       {
         download: { url, authorization: 'url' },
-        duration,
+        ...(Number.isFinite(duration) && duration > 0 ? { duration } : {}),
+        ...(video.width > 0 && video.height > 0
+          ? { width: video.width, height: video.height }
+          : {}),
         cover_url: video.cover?.image_ori?.url || video.cover?.image_thumb?.url || '',
         video_id: video.vid,
       },
