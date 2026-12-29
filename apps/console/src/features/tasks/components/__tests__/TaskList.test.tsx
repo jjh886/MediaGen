@@ -4,6 +4,7 @@ import type { Task, TaskFilters } from '../../types/task'
 
 const setFilters = vi.fn()
 let filters: TaskFilters = {}
+let activePlatform = 'test'
 const cancel = vi.fn()
 const fetch = vi.fn()
 const setActivePlatform = vi.fn()
@@ -24,7 +25,7 @@ vi.mock('../../hooks/useTaskStore', () => ({
     filters,
     setFilters,
     selectedTaskId: null,
-    activePlatform: 'test',
+    activePlatform,
     loading: false,
     loadingMore: false,
     hasMore: false,
@@ -45,6 +46,7 @@ vi.mock('@/shared/services/account-service', () => ({
 
 vi.mock('../../services/task-service', () => ({
   fetchTaskResult: vi.fn(),
+  fetchTaskDetail: vi.fn(),
   fetchTaskFilterOptions: vi
     .fn()
     .mockResolvedValue({ account_ids: ['acc-1', 'deleted-account'], model_ids: ['old-model'] }),
@@ -52,11 +54,19 @@ vi.mock('../../services/task-service', () => ({
 
 import TaskList from '../TaskList'
 import TaskDetail from '../TaskDetail'
-import { fetchTaskResult } from '../../services/task-service'
+import {
+  fetchTaskDetail,
+  fetchTaskFilterOptions,
+  fetchTaskResult,
+} from '../../services/task-service'
+import { fetchAllAccounts } from '@/shared/services/account-service'
+import { fetchPlugins } from '@/shared/services/plugin-service'
 
-describe('TaskList 取消生成中任务', () => {
+describe('TaskList', () => {
   beforeEach(() => {
     Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: vi.fn() })
+    activePlatform = 'test'
+    vi.clearAllMocks()
     filters = {}
     setFilters.mockReset()
     fetch.mockResolvedValue(undefined)
@@ -64,6 +74,40 @@ describe('TaskList 取消生成中任务', () => {
     fetch.mockReset().mockResolvedValue(undefined)
     setActivePlatform.mockReset()
     selectTask.mockReset()
+  })
+
+  it('首次进入先选平台，避免请求全部平台的账号和历史筛选', async () => {
+    activePlatform = ''
+    vi.mocked(fetchPlugins).mockResolvedValueOnce([
+      {
+        id: 'test',
+        platform_id: 'test',
+        display_name: '测试平台',
+        model_count: 1,
+        supports_registration: false,
+      },
+    ])
+    const view = render(<TaskList />)
+    await waitFor(() => expect(setActivePlatform).toHaveBeenCalledWith('test'))
+    expect(fetchAllAccounts).not.toHaveBeenCalled()
+    expect(fetchTaskFilterOptions).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
+    activePlatform = 'test'
+    view.rerender(<TaskList />)
+    await screen.findByRole('option', { name: 'old-model' })
+    expect(fetchAllAccounts).toHaveBeenCalledExactlyOnceWith('test')
+    expect(fetchTaskFilterOptions).toHaveBeenCalledExactlyOnceWith('test')
+    expect(fetchTaskDetail).not.toHaveBeenCalled()
+  })
+
+  it('平台加载失败时重试平台查询，避免误查全平台任务', async () => {
+    activePlatform = ''
+    vi.mocked(fetchPlugins).mockRejectedValueOnce(new Error('平台读取失败'))
+    render(<TaskList />)
+    fireEvent.click(await screen.findByRole('button', { name: '重试' }))
+    await waitFor(() => expect(fetchPlugins).toHaveBeenCalledTimes(2))
+    await screen.findByRole('option', { name: 'old-model' })
+    expect(fetch).toHaveBeenCalledTimes(1)
   })
 
   it('刷新旁提供四个组合筛选，包含历史模型和已删除账号', async () => {
@@ -139,4 +183,24 @@ it('任务详情以 UTC+8 显示创建和完成时间，耗时不受时区转换
   )
   expect(screen.getByText('2026/12/31 23:59:00')).toBeInTheDocument()
   expect(screen.getByText('2027/01/01 00:01:00（耗时 2分0秒）')).toBeInTheDocument()
+})
+
+it('点击后按需读取完整提示词和媒体信息，失败时保留摘要并可重试', async () => {
+  vi.mocked(fetchTaskDetail)
+    .mockRejectedValueOnce(new Error('请求失败'))
+    .mockResolvedValueOnce({
+      prompt: '完整提示词',
+      result_url: 'https://example.test/out',
+      result_data: JSON.stringify({ source: 'remote' }),
+    })
+  render(
+    <TaskDetail task={{ ...runningTask, has_detail: true }} onCancel={vi.fn()} onClose={vi.fn()} />
+  )
+  expect(await screen.findByRole('alert')).toHaveTextContent('任务详情加载失败')
+  expect(screen.getByText(runningTask.prompt)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '重试' }))
+  expect(await screen.findByText('完整提示词')).toBeInTheDocument()
+  expect(screen.getByText('remote')).toBeInTheDocument()
+  expect(screen.getByText('https://example.test/out')).toBeInTheDocument()
+  expect(fetchTaskDetail).toHaveBeenLastCalledWith(runningTask.id)
 })

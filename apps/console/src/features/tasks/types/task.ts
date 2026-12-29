@@ -31,6 +31,7 @@ export interface Task {
   prompt: string
   account_id?: string
   status: TaskStatus
+  has_detail?: boolean
   result_url?: string
   storage_key?: string
   error_message?: string

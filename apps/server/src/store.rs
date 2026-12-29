@@ -21,6 +21,7 @@ pub use crate::settings::{AppSettings, SettingsUpdate};
 pub struct AppStore {
     pub(crate) session_affinity: Mutex<std::collections::HashMap<String, (String, i64)>>,
     pub(crate) path: PathBuf,
+    snapshot_writer: Mutex<()>,
     pub(crate) account_dispatch: Mutex<()>,
     pub(crate) dispatch_notify: tokio::sync::Notify,
     pub(crate) protocol_leases: Mutex<std::collections::HashSet<String>>,
@@ -68,6 +69,7 @@ impl AppStore {
         let store = Self {
             session_affinity: Default::default(),
             path,
+            snapshot_writer: Mutex::new(()),
             account_dispatch: Mutex::new(()),
             dispatch_notify: Default::default(),
             protocol_leases: Default::default(),
@@ -256,9 +258,21 @@ impl AppStore {
     }
 
     pub(crate) fn save(&self) {
+        // 写入按取快照的顺序串行执行，序列化和磁盘写入期间允许查询任务、账号等。
+        let _writer = self
+            .snapshot_writer
+            .lock()
+            .unwrap_or_else(|err| err.into_inner());
         if let Some(parent) = self.path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
+        let snapshot = self.snapshot();
+        if write_store_snapshot(&self.path, &snapshot).is_err() {
+            tracing::error!("保存应用快照失败");
+        }
+    }
+
+    fn snapshot(&self) -> StoreSnapshot {
         let accounts = self.accounts.lock().unwrap_or_else(|err| err.into_inner());
         let tasks = self.tasks.lock().unwrap_or_else(|err| err.into_inner());
         let settings = self.settings.lock().unwrap_or_else(|err| err.into_inner());
@@ -300,7 +314,7 @@ impl AppStore {
             .weixin_account_notification_states
             .lock()
             .unwrap_or_else(|err| err.into_inner());
-        let snapshot = StoreSnapshot {
+        StoreSnapshot {
             accounts: accounts.clone(),
             tasks: tasks.clone(),
             settings: settings.clone(),
@@ -315,8 +329,7 @@ impl AppStore {
             weixin_task_links: weixin_task_links.clone(),
             weixin_notification_cursors: weixin_notification_cursors.clone(),
             weixin_account_notification_states: weixin_account_notification_states.clone(),
-        };
-        let _ = write_store_snapshot(&self.path, &snapshot);
+        }
     }
 
     pub(crate) fn release_expired_cooldowns(&self) {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cancelTask, fetchTasks, fetchTaskFilterOptions } from '../task-service'
+import { cancelTask, fetchTasks, fetchTaskFilterOptions, fetchTaskDetail } from '../task-service'
 
 function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -71,6 +71,15 @@ describe('task-service', () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ data: options }))
     await expect(fetchTaskFilterOptions('codex')).resolves.toEqual(options)
     expect(fetchMock).toHaveBeenCalledWith('/api/tasks/filter-options?platform=codex', {
+      headers: { Accept: 'application/json' },
+    })
+  })
+
+  it('编码单条任务编号并读取详情', async () => {
+    const detail = { prompt: '完整提示词' }
+    fetchMock.mockResolvedValueOnce(jsonResponse({ data: detail }))
+    await expect(fetchTaskDetail('a/b')).resolves.toEqual(detail)
+    expect(fetchMock).toHaveBeenCalledWith('/api/tasks/a%2Fb', {
       headers: { Accept: 'application/json' },
     })
   })

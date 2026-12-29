@@ -317,6 +317,7 @@ fn configure_management_routes(cfg: &mut web::ServiceConfig) {
             "/api/tasks/filter-options",
             web::get().to(routes::task_filter_options),
         )
+        .route("/api/tasks/{id}", web::get().to(routes::task_detail))
         .route("/api/tasks/{id}/cancel", web::post().to(cancel_task))
         .route(
             "/api/generation-queue",

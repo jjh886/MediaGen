@@ -25,6 +25,12 @@ export async function fetchTaskFilterOptions(platform: string): Promise<TaskFilt
   return await apiGet<TaskFilterOptions>(`/api/tasks/filter-options?${params}`)
 }
 
+export type TaskDetailFields = Pick<Task, 'prompt' | 'error_message' | 'result_url' | 'result_data'>
+
+export async function fetchTaskDetail(taskId: string): Promise<TaskDetailFields> {
+  return await apiGet<TaskDetailFields>(`/api/tasks/${encodeURIComponent(taskId)}`)
+}
+
 export async function fetchTaskResult(taskId: string): Promise<unknown> {
   return await apiGet<unknown>(`/api/tasks/${encodeURIComponent(taskId)}/result`)
 }

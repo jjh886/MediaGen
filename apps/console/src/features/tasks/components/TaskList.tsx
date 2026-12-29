@@ -73,12 +73,13 @@ export default function TaskList({
   })
   const [optionsVersion, setOptionsVersion] = useState(0)
   const [optionsError, setOptionsError] = useState('')
-  const [plugins, setPlugins] = useState<PluginInfo[]>([])
+  const [plugins, setPlugins] = useState<PluginInfo[] | null>(null)
   const [accounts, setAccounts] = useState<Account[]>([])
   const [cancelTarget, setCancelTarget] = useState<Task | null>(null)
   const [cancelingTaskId, setCancelingTaskId] = useState<string | null>(null)
   const [cancelError, setCancelError] = useState('')
   const [pluginError, setPluginError] = useState('')
+  const [pluginVersion, setPluginVersion] = useState(0)
   const scrollRef = useRef<HTMLDivElement>(null)
 
   const accountMap = useMemo(
@@ -87,8 +88,11 @@ export default function TaskList({
   )
 
   useEffect(() => {
+    let active = true
+    setPluginError('')
     fetchPlugins()
       .then((list) => {
+        if (!active) return
         setPlugins(list)
         if (list.length > 0 && !activePlatform) {
           setActivePlatform(list[0].platform_id)
@@ -96,8 +100,13 @@ export default function TaskList({
           void fetch().catch(() => undefined)
         }
       })
-      .catch((error) => setPluginError(error instanceof Error ? error.message : '平台加载失败。'))
-  }, [])
+      .catch((error) => {
+        if (active) setPluginError(error instanceof Error ? error.message : '平台加载失败。')
+      })
+    return () => {
+      active = false
+    }
+  }, [pluginVersion])
 
   const loadFilterOptions = useCallback(async () => {
     const [accounts, options] = await Promise.all([
@@ -107,7 +116,9 @@ export default function TaskList({
     return { accounts, options }
   }, [activePlatform])
 
+  const platformReady = Boolean(activePlatform) || plugins?.length === 0
   useEffect(() => {
+    if (!platformReady) return
     let active = true
     setAccounts([])
     setFilterOptions({ account_ids: [], model_ids: [] })
@@ -124,9 +135,10 @@ export default function TaskList({
     return () => {
       active = false
     }
-  }, [loadFilterOptions, optionsVersion])
+  }, [platformReady, loadFilterOptions, optionsVersion])
 
   const changeFilters = (updates: Partial<TaskFilters>) => {
+    if (!platformReady) return
     scrollRef.current?.scrollTo({ top: 0 })
     setFilters({ ...filters, ...updates })
   }
@@ -135,13 +147,18 @@ export default function TaskList({
   ].map((id) => ({ value: id, label: accountMap.get(id) || id }))
   const filterStyle = { height: 28, width: 100, fontSize: 12, padding: '0 6px', borderRadius: 6 }
 
-  const platformTabs = plugins.map((p) => ({ key: p.platform_id, label: p.display_name }))
+  const platformTabs = (plugins ?? []).map((p) => ({ key: p.platform_id, label: p.display_name }))
 
   const refreshLatest = useCallback(() => {
+    if (pluginError) {
+      setPluginVersion((version) => version + 1)
+      return
+    }
+    if (!platformReady) return
     scrollRef.current?.scrollTo({ top: 0 })
     setOptionsVersion((version) => version + 1)
     return fetch().catch(() => undefined)
-  }, [fetch])
+  }, [fetch, platformReady, pluginError])
 
   const handlePlatformChange = useCallback(
     (platform: string) => {
@@ -363,11 +380,11 @@ export default function TaskList({
           </div>
         )}
         <KtAsyncState
-          loading={loading}
+          loading={loading || (!platformReady && !pluginError)}
           error={pluginError || error}
-          empty={!loading && tasks.length === 0}
+          empty={platformReady && !loading && tasks.length === 0}
           emptyText={Object.values(filters).some(Boolean) ? '没有符合条件的任务' : '暂无任务记录'}
-          onRetry={() => fetch()}
+          onRetry={refreshLatest}
         />
         {!loading && !pluginError && !error && tasks.length > 0 && (
           <KtTable<Task>
@@ -389,6 +406,7 @@ export default function TaskList({
 
       {selectedTask && (
         <TaskDetail
+          key={selectedTask.id}
           task={selectedTask}
           accountLabel={accountMap.get(selectedTask.account_id ?? '')}
           onCancel={setCancelTarget}

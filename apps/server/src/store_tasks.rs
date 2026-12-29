@@ -5,6 +5,12 @@ use crate::store::{AppStore, TaskEventRecord, TaskRecord};
 use crate::store_helpers::first_result_url;
 
 impl AppStore {
+    /// 只在锁内借用任务，列表和筛选查询不复制历史任务的生成结果。
+    pub(crate) fn read_tasks<T>(&self, read: impl FnOnce(&[TaskRecord]) -> T) -> T {
+        let tasks = self.tasks.lock().unwrap_or_else(|err| err.into_inner());
+        read(&tasks)
+    }
+
     pub fn list_tasks(&self, platform: Option<&str>) -> Vec<TaskRecord> {
         let mut tasks: Vec<_> = self
             .tasks

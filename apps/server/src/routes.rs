@@ -6,7 +6,7 @@ use crate::access_control::mask_account_keys;
 use crate::net_client::proxy_url_without_auth;
 use crate::pagination::{paginate, PageQuery};
 use crate::{
-    store::{AccountRecord, AccountUpdate, SettingsUpdate},
+    store::{AccountRecord, AccountUpdate, SettingsUpdate, TaskRecord},
     ServerState,
 };
 
@@ -209,40 +209,114 @@ pub async fn task_filter_options(
     state: web::Data<ServerState>,
     query: web::Query<AccountQuery>,
 ) -> impl Responder {
-    let tasks = state.store.list_tasks(query.platform.as_deref());
-    let model_ids: std::collections::BTreeSet<_> =
-        tasks.iter().map(|task| &task.model_id).collect();
-    let account_ids: std::collections::BTreeSet<_> = tasks
-        .iter()
-        .filter_map(|task| task.account_id.as_deref())
-        .collect();
-    HttpResponse::Ok()
-        .json(json!({ "data": { "model_ids": model_ids, "account_ids": account_ids } }))
+    let data = state.store.read_tasks(|tasks| {
+        let mut model_ids = std::collections::BTreeSet::new();
+        let mut account_ids = std::collections::BTreeSet::new();
+        for task in tasks
+            .iter()
+            .filter(|t| matches_filter(&query.platform, &t.platform))
+        {
+            model_ids.insert(&task.model_id);
+            if let Some(account) = &task.account_id {
+                account_ids.insert(account);
+            }
+        }
+        json!({ "model_ids": model_ids, "account_ids": account_ids })
+    });
+    HttpResponse::Ok().json(json!({ "data": data }))
+}
+
+fn matches_filter(filter: &Option<String>, value: &str) -> bool {
+    filter.as_deref().is_none_or(|s| s.is_empty() || s == value)
 }
 
 pub async fn tasks(state: web::Data<ServerState>, query: web::Query<TaskQuery>) -> impl Responder {
     let page = PageQuery::new(query.limit, query.offset);
-    let matches = |filter: &Option<String>, value: &str| {
-        filter
-            .as_deref()
-            .is_none_or(|filter| filter.is_empty() || filter == value)
-    };
-    let tasks = state
-        .store
-        .list_tasks(query.platform.as_deref())
-        .into_iter()
-        .filter(|task| {
-            matches(&query.task_kind, &task.task_kind)
-                && matches(
-                    &query.account_id,
-                    task.account_id.as_deref().unwrap_or_default(),
-                )
-                && matches(&query.status, &task.status)
-                && matches(&query.model_id, &task.model_id)
-        })
-        .collect();
-    let data = paginate(tasks, &page);
-    HttpResponse::Ok().json(serde_json::json!({ "data": data }))
+    let data = state.store.read_tasks(|tasks| {
+        let mut matches = tasks
+            .iter()
+            .filter(|task| {
+                matches_filter(&query.platform, &task.platform)
+                    && matches_filter(&query.task_kind, &task.task_kind)
+                    && matches_filter(
+                        &query.account_id,
+                        task.account_id.as_deref().unwrap_or_default(),
+                    )
+                    && matches_filter(&query.status, &task.status)
+                    && matches_filter(&query.model_id, &task.model_id)
+            })
+            .collect::<Vec<_>>();
+        matches.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        matches
+            .into_iter()
+            .skip(page.offset())
+            .take(page.limit())
+            .map(task_summary)
+            .collect::<Vec<_>>()
+    });
+    HttpResponse::Ok().json(json!({ "data": data }))
+}
+
+fn task_summary(task: &TaskRecord) -> Value {
+    let preview = task
+        .prompt
+        .char_indices()
+        .nth(256)
+        .map(|(end, _)| &task.prompt[..end]);
+    json!({
+        "id": task.id,
+        "platform": task.platform,
+        "task_kind": task.task_kind,
+        "model_id": task.model_id,
+        "prompt": preview.unwrap_or(&task.prompt),
+        "account_id": task.account_id,
+        "status": task.status,
+        "created_at": task.created_at,
+        "completed_at": task.completed_at,
+        "has_detail": preview.is_some() || task.error_message.is_some() || task.result_url.is_some()
+            || media_result(task).is_some(),
+    })
+}
+
+// 文本有独立的结果接口。未完成的视频记录里可能包含数十 MB 的加密恢复请求。
+fn media_result(task: &TaskRecord) -> Option<&str> {
+    if task.task_kind == "text" || (task.task_kind == "video" && task.status != "completed") {
+        return None;
+    }
+    task.result_data.as_deref()
+}
+
+#[derive(Deserialize, serde::Serialize)]
+struct MediaResult {
+    url: Option<String>,
+    storage_key: Option<String>,
+    width: Option<u32>,
+    height: Option<u32>,
+    source: Option<String>,
+    #[serde(rename = "imageCount", alias = "image_count")]
+    image_count: Option<u32>,
+}
+
+pub async fn task_detail(state: web::Data<ServerState>, path: web::Path<String>) -> HttpResponse {
+    let detail = state.store.read_tasks(|tasks| {
+        let task = tasks.iter().find(|t| t.id == path.as_str())?;
+        // 只返回管理台展示字段，内部恢复信息和原始请求不离开服务端。
+        let result = media_result(task)
+            .and_then(|raw| serde_json::from_str::<MediaResult>(raw).ok())
+            .and_then(|data| serde_json::to_string(&data).ok());
+        Some(json!({
+            "prompt": task.prompt,
+            "error_message": task.error_message,
+            "result_url": task.result_url,
+            "result_data": result,
+        }))
+    });
+    match detail {
+        Some(data) => HttpResponse::Ok()
+            .insert_header(("cache-control", "no-store"))
+            .json(json!({"data": data})),
+        None => HttpResponse::NotFound().json(json!({"error":"任务不存在"})),
+    }
 }
 
 /// 管理台按需读取文本结果，不把完整生成内容塞入分页列表。
@@ -279,7 +353,7 @@ pub async fn cancel_task(state: web::Data<ServerState>, path: web::Path<String>)
         Ok(task) => {
             state.generation_queue_notify.notify_waiters();
             cancel_task_browser_sessions(&state, &task_id).await;
-            HttpResponse::Ok().json(serde_json::json!({ "data": task }))
+            HttpResponse::Ok().json(json!({ "data": task_summary(&task) }))
         }
         Err(error) if error == "task not found" => {
             HttpResponse::NotFound().json(serde_json::json!({ "error": error }))

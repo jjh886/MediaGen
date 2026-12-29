@@ -1,6 +1,6 @@
 import { formatDateTime } from '@/shared/utils/date-time'
 import { useEffect, useState } from 'react'
-import { fetchTaskResult } from '../services/task-service'
+import { fetchTaskDetail, fetchTaskResult, type TaskDetailFields } from '../services/task-service'
 import { KtBadge, KtButton } from '@/shared/ui'
 import type { Task } from '../types/task'
 import {
@@ -92,7 +92,7 @@ function ResultActions({ value, openable }: { value?: string; openable?: boolean
 }
 
 export default function TaskDetail({
-  task,
+  task: summary,
   accountLabel,
   onCancel,
   onOpenVerification,
@@ -100,6 +100,26 @@ export default function TaskDetail({
   onClose,
   cancelling,
 }: Props) {
+  const [detail, setDetail] = useState<TaskDetailFields | null>(null)
+  const [detailError, setDetailError] = useState(false)
+  const [detailVersion, setDetailVersion] = useState(0)
+  useEffect(() => {
+    setDetail(null)
+    setDetailError(false)
+    if (!summary.has_detail) return
+    let active = true
+    void fetchTaskDetail(summary.id)
+      .then((data) => {
+        if (active) setDetail(data)
+      })
+      .catch(() => {
+        if (active) setDetailError(true)
+      })
+    return () => {
+      active = false
+    }
+  }, [summary, detailVersion])
+  const task = { ...summary, ...detail }
   const canCancel =
     task.status === 'pending' || task.status === 'queued' || task.status === 'processing'
   const resultData = parseResultData(task)
@@ -172,6 +192,17 @@ export default function TaskDetail({
           </KtButton>
         </div>
       </div>
+
+      {detailError ? (
+        <div role="alert">
+          任务详情加载失败{' '}
+          <KtButton size="sm" onClick={() => setDetailVersion((value) => value + 1)}>
+            重试
+          </KtButton>
+        </div>
+      ) : summary.has_detail && !detail ? (
+        <span role="status">正在读取任务详情…</span>
+      ) : null}
 
       {/* 请求信息 */}
       <div style={sectionTitle}>请求信息</div>
@@ -361,8 +392,7 @@ export default function TaskDetail({
             </>
           )}
 
-          {/* 如果没有 resultData 但有 result_url（兼容旧数据） */}
-          {!resultData && task.result_url && (
+          {!resultData?.url && task.result_url && (
             <div style={rowStyle}>
               <span style={labelStyle}>URL</span>
               <span style={monoValue}>

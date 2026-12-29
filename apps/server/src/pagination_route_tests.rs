@@ -136,6 +136,87 @@ async fn task_filters_apply_before_pagination_and_options_include_history() {
     );
 }
 
+#[actix_web::test]
+async fn task_pages_exclude_large_payloads_and_details_only_return_display_fields() {
+    let state = server_state(
+        test_root("task-summaries"),
+        mediagen_plugin_runtime::PluginLoader::empty(),
+    );
+    let mut video = task(2, timestamp(2));
+    video.task_kind = "video".into();
+    video.status = "failed".into();
+    video.prompt = "你好🌟".repeat(2000);
+    video.error_message = Some("生成失败".into());
+    video.result_data =
+        Some(serde_json::json!({"_recovery_ciphertext": "x".repeat(2_000_000)}).to_string());
+    let mut image = task(1, timestamp(1));
+    image.result_url = Some("https://example.test/asset".into());
+    image.result_data = Some(
+        serde_json::json!({"source":"remote","image_count":2,"_owner_hash":"private"}).to_string(),
+    );
+    let mut text = task(0, timestamp(0));
+    text.task_kind = "text".into();
+    text.result_data = Some(r#"{"input":"private","response":"private"}"#.into());
+    state
+        .store
+        .tasks
+        .lock()
+        .unwrap()
+        .extend([image, video, text]);
+    let app = crate::init_admin_test_app!(state);
+    let page = actix_test::call_and_read_body(
+        &app,
+        actix_test::TestRequest::get()
+            .uri("/api/tasks?platform=fake")
+            .to_request(),
+    )
+    .await;
+    assert!(page.len() < 2000);
+    let body: Value = serde_json::from_slice(&page).unwrap();
+    let rows = body["data"].as_array().unwrap();
+    assert_eq!(rows[0]["prompt"].as_str().unwrap().chars().count(), 256);
+    assert_eq!(rows[0]["has_detail"], true);
+    assert_eq!(rows[1]["has_detail"], true);
+    assert_eq!(rows[2]["has_detail"], false);
+    for row in rows {
+        assert!(row.get("result_data").is_none());
+        assert!(row.get("error_message").is_none());
+        assert!(row.get("result_url").is_none());
+    }
+    for id in ["task-02", "task-01", "task-00"] {
+        let body: Value = actix_test::call_and_read_body_json(
+            &app,
+            actix_test::TestRequest::get()
+                .uri(&format!("/api/tasks/{id}"))
+                .to_request(),
+        )
+        .await;
+        let detail = &body["data"];
+        assert!(!detail.to_string().contains("private"));
+        if id == "task-02" {
+            assert_eq!(detail["prompt"], "你好🌟".repeat(2000));
+            assert_eq!(detail["error_message"], "生成失败");
+            assert!(detail["result_data"].is_null());
+        } else if id == "task-01" {
+            let result: Value =
+                serde_json::from_str(detail["result_data"].as_str().unwrap()).unwrap();
+            assert_eq!(result["source"], "remote");
+            assert_eq!(result["imageCount"], 2);
+            assert_eq!(detail["result_url"], "https://example.test/asset");
+        } else {
+            assert!(detail["result_data"].is_null());
+        }
+    }
+    let missing = actix_test::call_service(
+        &app,
+        actix_test::TestRequest::get()
+            .uri("/api/tasks/missing")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(missing.status(), 404);
+}
+
 fn seeded_main_list_state() -> crate::ServerState {
     let state = server_state(
         test_root("main-lists"),
