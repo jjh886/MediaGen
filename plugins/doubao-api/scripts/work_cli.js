@@ -1,0 +1,226 @@
+// 仅在部署时明确绑定的账号启用。账号切换、CLI 不可用、已受理但回包丢失均不可改走其他通道。
+function doubaoCliEnabled(ctx, session) {
+  let config
+  try {
+    config = host.call('file.read_json', { path: ctx.profile_dir + '/doubao-video-cli.json' })
+  } catch (error) {
+    if (/No such file|os error 2\b|os error 3\b/i.test(error?.message)) return false
+    throw new Error('work_media_incomplete: 无法确认豆包工作视频通道配置')
+  }
+  if (config?.enabled === false) return false
+  if (!config?.enabled || config.account !== doubaoHash(String(session.auth.user.user_id)))
+    throw new Error('work_media_incomplete: 工作视频通道与当前账号不匹配')
+  return true
+}
+
+function doubaoCliFiles(ctx) {
+  const files = []
+  function add(path, name) {
+    if (!/^\/[A-Za-z0-9._/-]+$/.test(path) || path.includes('/../'))
+      throw new Error('invalid_input: 素材路径无效')
+    files.push({ path, name })
+  }
+  const images = ctx.ref_image_locals || [],
+    data = ctx.ref_image_dataurls || []
+  // process.run 最多 64 个参数，每个文件占两个，预留请求和账号字段。
+  if (
+    Math.max(images.length, data.length) +
+      (ctx.ref_audio_locals?.length || 0) +
+      (ctx.ref_video_locals?.length || 0) >
+    24
+  )
+    throw new Error('invalid_input: 单条工作任务的参考素材不能超过 24 个')
+  for (let i = 0; i < Math.max(images.length, data.length); i++) {
+    let path = images[i]
+    if (!path) {
+      const item = apiTextResponsesMedia([{ type: 'input_image', image_url: data[i] }])[0]
+      path = apiTextMaterializeAttachment(ctx, item, i).path
+    }
+    const { mime } = host.call('file.inspect_image', { path })
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(mime))
+      throw new Error('invalid_input: 参考图格式无效')
+    add(path, '参考图' + (i + 1) + '.' + mime.split('/')[1])
+  }
+  for (const path of ctx.ref_audio_locals || []) {
+    if (!/\.(wav|mp3)$/i.test(path)) throw new Error('invalid_input: 参考音频格式无效')
+    doubaoInspectAudio({ path })
+    add(path, '参考音频1.' + path.split('.').pop().toLowerCase())
+  }
+  for (const path of ctx.ref_video_locals || []) {
+    const info = host.call('file.inspect_media', { path })
+    if (!/\.(mp4|mov)$/i.test(path) || !info.has_video || !(info.duration > 0))
+      throw new Error('invalid_input: 参考视频无效')
+    add(path, '参考视频1.' + path.split('.').pop().toLowerCase())
+  }
+  return files
+}
+
+function doubaoCliCall(session, job, confirm, form = []) {
+  if (!/^[a-f0-9]{64}$/.test(job)) throw new Error('work_media_incomplete: 工作任务标识无效')
+  const request = {
+    command: '/usr/bin/curl',
+    args: [
+      '--disable',
+      '--silent',
+      '--max-time',
+      '45',
+      '--noproxy',
+      '*',
+      '--unix-socket',
+      '/run/mediagen-doubao.sock',
+      '--header',
+      'X-Account: ' + doubaoHash(String(session.auth.user.user_id)),
+      'http://localhost/jobs/' + job + (confirm ? '/confirm' : ''),
+    ],
+    timeout_ms: 50000,
+  }
+  // 若 POST 回包丢失，只查同一个编号，不重放生成。
+  const args = [...request.args.slice(0, -1), ...form, request.args.at(-1)]
+  for (const delay of [0, 1000, 3000]) {
+    if (delay) host.sleep(delay)
+    const result = host.call('process.run', delay ? request : { ...request, args })
+    if (!result.ok) continue
+    let state
+    try {
+      state = JSON.parse(result.stdout)
+    } catch {
+      continue
+    }
+    if (!state?.phase || (delay && form.length && state.phase === 'absent')) continue
+    return state
+  }
+  throw new Error('work_media_incomplete: 本机工作视频服务未返回有效状态，请按原任务恢复')
+}
+
+function doubaoCliSubmit(ctx, session, prompt, options, confirmation) {
+  const saved = host.checkpoint() || {}
+  const job = saved.cli_job || doubaoHash(ctx.workspace_dir)
+  const confirm = !!confirmation
+  const previous = confirm ? saved.conversation_id : ''
+  const deadline = Date.now() + 12 * 60 * 1000
+  let state = doubaoCliCall(session, job, confirm)
+  if (state.phase === 'absent') {
+    if (saved.cli_job && (!confirm || saved.cli_confirming))
+      throw new Error('PROVIDER_SUBMISSION_UNKNOWN: 原工作任务回执缺失，不重复提交')
+    const files = confirm ? [] : doubaoCliFiles(ctx)
+    const instruction = confirm
+      ? confirmation
+      : doubaoVideoInstruction(options) +
+        (files.length
+          ? '当前工作目录中的' +
+            files.map((f) => f.name).join('、') +
+            '全部作为实际参考传给视频工具，缺少任何素材则暂停，不要改成纯文生视频。\n'
+          : '') +
+        prompt.replace(/[。！？]+$/, '') +
+        '。直接生成，不要询问。'
+    const path = ctx.workspace_dir + '/cli-request.json'
+    if (!/^\/[A-Za-z0-9._/-]+$/.test(path)) throw new Error('invalid_input: 工作目录无效')
+    host.call('file.write_json', {
+      path,
+      value: { prompt: instruction, files: files.map((f) => f.name), resume: previous },
+    })
+    const form = ['--form', 'spec=@' + path]
+    files.forEach((f, i) => form.push('--form', 'ref' + i + '=@' + f.path))
+    host.checkpoint({
+      ...saved,
+      phase: 'submitting',
+      cli_job: job,
+      cli_confirming: confirm,
+      media_options: options,
+      reference_count: confirm ? saved.reference_count : files.length,
+      cli_prompt_digest: doubaoHash(instruction),
+    })
+    try {
+      state = doubaoCliCall(session, job, confirm, form)
+    } finally {
+      host.call('file.write_json', { path, value: {} })
+    }
+  }
+  if (state.phase === 'denied') throw new Error('work_media_incomplete: 视频服务未绑定当前豆包账号')
+  if (state.phase === 'invalid') throw new Error('invalid_input: 工作视频请求或素材不符合要求')
+  while (state.phase === 'running' && Date.now() < deadline) {
+    host.sleep(3000)
+    state = doubaoCliCall(session, job, confirm)
+  }
+  if (!/^\d{15,22}$/.test(state.id) || (confirm && state.id !== previous))
+    throw new Error('PROVIDER_SUBMISSION_UNKNOWN: 未取得工作任务编号，不能重复生成')
+  const checkpoint = host.checkpoint()
+  for (let i = 0; i < 8; i++) {
+    const messages = doubaoHistory(session, state.id)
+    const user = messages.find(
+      (m) =>
+        Number(m.user_type) === 1 &&
+        doubaoHash(
+          (m.content_block || [])
+            .map((b) => b.content?.text_block?.text || '')
+            .join('')
+            .trim()
+        ) === checkpoint.cli_prompt_digest
+    )
+    if (user?.local_message_id) {
+      host.checkpoint({
+        ...checkpoint,
+        phase: 'accepted',
+        conversation_id: state.id,
+        local_message_id: user.local_message_id,
+        cli_confirming: false,
+        cli_confirmed: confirm,
+        cli_uploaded: confirm ? checkpoint.cli_uploaded : state.uploaded,
+      })
+      return state.id
+    }
+    host.sleep(2000)
+  }
+  throw new Error('work_media_incomplete: 未能绑定当前工作消息，请恢复原任务')
+}
+
+// 非交互 CLI 会在需要确认时结束当前轮次。只续接明确未调用工具的原会话。
+function doubaoCliConfirm(session, input, options, replies, messages, user) {
+  const saved = host.checkpoint()
+  if (
+    saved.cli_confirmed ||
+    (saved.reference_count > 0 && saved.cli_uploaded !== saved.reference_count) ||
+    replies.length !== 1 ||
+    messages.filter((m) => Number(m.user_type) === 1).length !== 1 ||
+    !user
+  )
+    return false
+  const reply = replies[0],
+    blocks = reply.content_block || []
+  if (
+    reply.ext?.is_finish !== '1' ||
+    reply.ext?.agent_name !== 'Agent-GeneralTask' ||
+    doubaoVideoPending(reply)
+  )
+    return false
+  const asks = blocks.filter((b) => b.content?.interaction_ask_block)
+  if (asks.length !== 1) return false
+  const card = asks[0].content.interaction_ask_block
+  if (card.status !== 3 || !card.questions?.length) return false
+  const text = blocks.map((b) => b.content?.text_block?.text || '').join('\n')
+  const specs = doubaoVideoSpecAnswers(card, options, saved)
+  if (!specs) {
+    if (!/(?:尚未|还未|未)(?:调用视频生成|提交生成|开始生成|发起生成)/.test(text)) return false
+    try {
+      doubaoCheckVideoConfirmation(card, text, options, saved, true)
+    } catch (error) {
+      if (String(error.message).startsWith('generation_requires_confirmation:')) return false
+      throw error
+    }
+  }
+  doubaoCliSubmit(input.ctx, session, input.prompt, options, doubaoCliAnswer(options))
+  return true
+}
+function doubaoCliAnswer(options) {
+  return (
+    '确认生成。仍按原参数 ' +
+    options.model +
+    '、' +
+    options.resolution +
+    '、' +
+    options.ratio +
+    '、' +
+    options.duration +
+    ' 秒，只制作一条，允许消耗团队订阅点数，不购买额外服务。若已提交，只取回原成片。'
+  )
+}
