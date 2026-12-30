@@ -6,10 +6,20 @@ function doubaoWorkOptions(ctx, selected) {
   const ratios = ['1:1', '16:9', '9:16', '4:3', '3:4', '21:9']
   if (!video) ratios.push('auto', '3:2', '2:3')
   if (!ratios.includes(ratio)) throw new Error('invalid_input: 豆包工作不支持该比例')
-  if (ctx.ref_audio_locals?.length && (!video || ctx.ref_audio_locals.length > 1))
-    throw new Error('invalid_input: 视频任务最多可附一条参考音频')
-  if (ctx.ref_video_locals?.length && (!video || ctx.ref_video_locals.length > 1))
-    throw new Error('invalid_input: 视频任务最多可附一条参考视频')
+  const caps = ctx.model_capabilities || {}
+  for (const [kind, label, paths] of [
+    ['audio', '音频', ctx.ref_audio_locals],
+    ['video', '视频', ctx.ref_video_locals],
+  ]) {
+    if (!paths?.length) continue
+    if (!video || (Array.isArray(caps.input_modalities) && !caps.input_modalities.includes(kind)))
+      throw new Error('invalid_input: 所选模型不支持参考' + label)
+    const key = 'max_reference_' + kind + 's'
+    const limit =
+      caps.attachment_limits?.[key] ?? caps.limits?.[key] ?? caps.reference_limits?.[kind]
+    if (Number.isSafeInteger(limit) && paths.length > limit)
+      throw new Error('invalid_input: 参考' + label + '数量不能超过 ' + limit)
+  }
   const options = { model: selected.work, ratio }
   if (!video) {
     const count = Number(ctx.max_images ?? 1)
@@ -32,13 +42,24 @@ function doubaoVideoInstruction(options) {
   return `使用工作模式，生成一条视频，${options.resolution}，${options.duration} 秒，比例 ${options.ratio}，模型 ${options.model}。正文如有冲突，以开头参数为准，分镜按总时长等比调整。\n`
 }
 
+function doubaoReferenceOrder(audioCount, videoCount) {
+  if (!(audioCount > 1 || videoCount > 1)) return ''
+  return '按文件编号分别传入音频和视频列表，@参考音频N、@参考视频N 对应各自第 N 个文件，不能合并或省略。\n'
+}
+
 function doubaoWorkPayload(prompt, selected, options, references) {
   const video = selected.kind === 'video'
   const skillName = video ? undefined : 'doubao-creative-design'
   const action = video
     ? doubaoVideoInstruction(options)
     : `给我生成${options.count || 1}张图片，比例 ${options.ratio}，模型 ${selected.work}。\n[创意设计](skill://${skillName}?type=2&id=344492585218)\n`
-  const instruction = action + prompt.replace(/[。！？]+$/, '') + '。直接生成，不要询问。'
+  const order = video
+    ? doubaoReferenceOrder(
+        references.filter((r) => r.is_audio).length,
+        references.filter((r) => r.is_video).length
+      )
+    : ''
+  const instruction = action + order + prompt.replace(/[。！？]+$/, '') + '。直接生成，不要询问。'
   return doubaoPayload(instruction, { skillName, ...doubaoWorkReferenceOptions(references) })
 }
 

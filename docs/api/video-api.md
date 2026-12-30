@@ -44,6 +44,8 @@ export MEDIAGEN_API_KEY="你的 MediaGen API Key"
 | `input_references` | array<object>  | 否   | 多图扩展，每项结构同 `input_reference`；multipart 使用重复字段 `input_references[]` |
 | `audio_reference`  | object         | 否   | 仅 JSON，单条 WAV 或 MP3，可传 `{file_id}` 或 `{filename, file_data}`。             |
 | `video_reference`  | object         | 否   | 仅 JSON，参考视频扩展；使用 `{file_id}` 或 `{filename, file_data}`                  |
+| `audio_references` | array<object>  | 否   | 多音频，每项同 `audio_reference`，与单条字段互斥。                                  |
+| `video_references` | array<object>  | 否   | 多视频，每项同 `video_reference`，与单条字段互斥。                                  |
 | `user`             | string         | 否   | 终端用户标识                                                                        |
 
 豆包比例可通过尺寸表达，例如 `1280x720` → `16:9`、`720x1280` → `9:16`、`1024x1024` → `1:1`、`960x1280` → `3:4`、`1280x960` → `4:3`、`1680x720` → `21:9`。当前具体模型还需支持所选比例；不支持时失败，不近似替换。
@@ -124,7 +126,7 @@ curl "$BASE_URL/v1/videos" \
 
 也可传 `video_reference: {"filename":"reference.mp4","file_data":"data:video/mp4;base64,..."}`。较大文件可以先上传再引用。参考片时长上限由豆包工作校验。
 
-参考音视频只接受 JSON，不接受远程 URL 或服务器文件路径。图片、音频和视频分别从 1 开始编号。请在提示词中说明素材用途，插件会补齐工具名、型号和生成规格。聊天中分析视频应使用 `/v1/responses` 的 `input_file` 或 `/v1/chat/completions` 的 `file`，与此处的视频生成不同。
+参考音视频只接受 JSON，不接受远程 URL 或服务器文件路径。图片、音频和视频分别按各自数组顺序从 1 开始编号。例如 `"audio_references":[{"file_id":"file-a"},{"file_id":"file-b"}]` 中的第二个文件对应 `@参考音频2`，`video_references` 同理。数量以所选模型的 `attachment_limits` 为准，未声明单类上限时仍需满足总附件上限和上游校验。请在提示词中说明素材用途，插件会补齐工具名、型号和生成规格。聊天中分析视频应使用 `/v1/responses` 的 `input_file` 或 `/v1/chat/completions` 的 `file`，与此处的视频生成不同。
 
 ## 查询、下载和管理
 

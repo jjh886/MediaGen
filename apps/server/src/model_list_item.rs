@@ -55,6 +55,7 @@ pub(super) fn summary(model: &Value) -> Value {
                 "request_body_bytes",
                 "max_files",
                 "max_reference_images",
+                "max_reference_audios",
                 "max_reference_videos",
                 "max_reference_video_seconds",
                 "web_defaults",
@@ -65,7 +66,11 @@ pub(super) fn summary(model: &Value) -> Value {
         ),
         (
             "limits",
-            &["max_reference_images", "max_reference_videos"][..],
+            &[
+                "max_reference_images",
+                "max_reference_audios",
+                "max_reference_videos",
+            ][..],
         ),
     ] {
         let values = fields(&caps[key], names);
@@ -103,9 +108,10 @@ mod tests {
         assert_eq!(summary(&model), standard);
         model["capabilities"]["limits"]["max_reference_images"] = json!(0);
         model["capabilities"]["limits"]["max_reference_videos"] = json!(1);
+        model["capabilities"]["limits"]["max_reference_audios"] = json!(3);
         assert_eq!(
             summary(&model)["capabilities"],
-            json!({"limits":{"max_reference_images":0,"max_reference_videos":1}})
+            json!({"limits":{"max_reference_images":0,"max_reference_videos":1,"max_reference_audios":3}})
         );
     }
 }

@@ -79,7 +79,7 @@ export const modelListFields = output([
     'object',
     '声明时返回',
     '—',
-    '列表中保留 max_reference_images 和 max_reference_videos，分别表示参考图片和视频的数量上限。',
+    'max_reference_images、max_reference_audios 和 max_reference_videos 分别表示参考图片、音频和视频的数量上限。',
   ],
 ])
 

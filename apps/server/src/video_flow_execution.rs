@@ -27,21 +27,30 @@ pub(crate) async fn prepare_video_flow_request(
     }
     let mut request = body.to_flow_request(task_id, model, reference_dataurls, vec![])?;
     let mut files = Vec::new();
-    for (field, target) in [
-        ("video_reference", &mut request.ref_video_locals),
-        ("audio_reference", &mut request.ref_audio_locals),
+    for (field, single, many, target) in [
+        (
+            "video_reference",
+            &body.video_reference,
+            &body.video_references,
+            &mut request.ref_video_locals,
+        ),
+        (
+            "audio_reference",
+            &body.audio_reference,
+            &body.audio_references,
+            &mut request.ref_audio_locals,
+        ),
     ] {
-        let Some(reference) = request.extra.as_object_mut().and_then(|m| m.remove(field)) else {
-            continue;
-        };
-        match save_media_reference(field, reference, caps).await {
-            Ok(path) => {
-                target.push(path.clone());
-                files.push(path);
-            }
-            Err(error) => {
-                crate::image_assets::cleanup_temp_files(&files).await;
-                return Err(error);
+        for reference in single.iter().chain(many) {
+            match save_media_reference(field, reference.clone(), caps).await {
+                Ok(path) => {
+                    target.push(path.clone());
+                    files.push(path);
+                }
+                Err(error) => {
+                    crate::image_assets::cleanup_temp_files(&files).await;
+                    return Err(error);
+                }
             }
         }
     }

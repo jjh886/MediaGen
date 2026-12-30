@@ -126,7 +126,7 @@ export const fileDocs: ApiExample[] = [
       'Seedance 2.0 Fast 支持 video_reference 扩展，参考视频与聊天中的视频附件用途不同。',
     notes: [
       '先 POST /v1/files 上传 MP4 或 MOV（purpose=assistants），把返回 ID 填入 video_reference.file_id。',
-      '最多附带一条参考视频和一条参考音频。音频用 audio_reference.file_id 或 audio_reference.file_data 指定，可同时传入多张参考图。',
+      '单条用 audio_reference 或 video_reference。多条用 audio_references 或 video_references 数组，每项传 {file_id} 或 {filename, file_data}。按类型独立编号，数量以模型能力为准。',
       '也可用 JSON video_reference: { filename: "reference.mp4", file_data: "data:video/mp4;base64,..." }；当前不支持直接 multipart 上传参考视频或传服务器本地路径。',
       '文件和视频任务按 API Key 隔离，查询与下载必须使用提交时的 Key。',
     ],

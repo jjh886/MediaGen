@@ -68,6 +68,27 @@ async fn authorize_video_request(
     let mut body = parse_video_request(request, payload)
         .await
         .map_err(api_error_response)?;
+    body.validate().map_err(api_error_response)?;
+    // 先校验数量，再把 file_id 展开为可能很大的媒体内容。
+    let (manifest, model) = state
+        .plugin_loader
+        .resolve_model(&body.model)
+        .ok_or_else(|| {
+            openai_error(
+                404,
+                "model_not_found",
+                &format!("模型 {} 不存在", body.model),
+            )
+        })?;
+    if model.task_kind != TaskKind::Video {
+        return Err(openai_error(
+            400,
+            "model_task_kind_mismatch",
+            "该模型不支持视频生成",
+        ));
+    }
+    body.apply_manifest_defaults(manifest);
+    validate_video_capabilities(manifest, &body).map_err(api_error_response)?;
     let task_id = format!("video_{}", Uuid::new_v4().simple());
     let upload_use = crate::upload_cleanup::register(
         state,
@@ -85,7 +106,6 @@ async fn authorize_video_request(
     )
     .await
     .map_err(api_error_response)?;
-    body.validate().map_err(api_error_response)?;
     Ok(AuthorizedVideoRequest {
         task_id,
         upload_use,
@@ -102,7 +122,7 @@ fn prepare_video_submission(
     let AuthorizedVideoRequest {
         task_id,
         upload_use,
-        mut body,
+        body,
         caller_key,
         owner_hash,
     } = authorized;
@@ -124,8 +144,6 @@ fn prepare_video_submission(
             )
         })
         .map_err(api_error_response)?;
-    body.apply_manifest_defaults(context.manifest);
-    validate_video_capabilities(context.manifest, &body).map_err(api_error_response)?;
     let mut task = new_video_task(
         &task_id,
         context.manifest,

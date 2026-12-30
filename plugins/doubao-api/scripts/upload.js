@@ -307,13 +307,13 @@ function doubaoUploadReferences(ctx, session, selected, previous = []) {
       doubaoPrepareAttachment(session, file, messageId, prior?.is_image ? prior.uri : undefined)
     )
   }
-  for (const path of ctx.ref_audio_locals || []) {
+  for (const [index, path] of (ctx.ref_audio_locals || []).entries()) {
     const ext = path.split('.').pop().toLowerCase()
     if (!['wav', 'mp3'].includes(ext)) throw new Error('invalid_input: 参考音频仅支持 WAV 或 MP3')
     const file = {
       ...host.call('file.read_base64', { path }),
       path,
-      name: '参考音频1.' + ext,
+      name: '参考音频' + (index + 1) + '.' + ext,
       mime_type: ext === 'wav' ? 'audio/wav' : 'audio/mpeg',
     }
     doubaoInspectAudio(file)
@@ -322,8 +322,8 @@ function doubaoUploadReferences(ctx, session, selected, previous = []) {
       doubaoPrepareAttachment(session, file, messageId, prior?.is_audio ? prior.uri : undefined)
     )
   }
-  for (const path of videos)
-    references.push(doubaoUploadVideoReference(session, path, messageId, selected))
+  for (const [index, path] of videos.entries())
+    references.push(doubaoUploadVideoReference(session, path, messageId, selected, index + 1))
   return references
 }
 

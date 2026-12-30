@@ -16,6 +16,14 @@ pub struct OpenAiVideoRequest {
     /// MediaGen 扩展：部分平台支持首尾帧或多图参考，标准单图字段仍优先兼容。
     #[serde(default)]
     pub input_references: Vec<OpenAiImageRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio_reference: Option<Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio_references: Vec<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video_reference: Option<Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub video_references: Vec<Value>,
     #[serde(default)]
     pub seconds: Option<Value>,
     #[serde(default)]
@@ -53,6 +61,10 @@ impl OpenAiVideoRequest {
             prompt: String::new(),
             input_reference: None,
             input_references: Vec::new(),
+            audio_reference: None,
+            audio_references: Vec::new(),
+            video_reference: None,
+            video_references: Vec::new(),
             seconds: None,
             size: None,
             quality: None,
@@ -61,7 +73,46 @@ impl OpenAiVideoRequest {
         }
     }
 
+    fn validate_references(&self) -> Result<(), ApiError> {
+        for (field, single, many) in [
+            (
+                "audio_reference",
+                &self.audio_reference,
+                &self.audio_references,
+            ),
+            (
+                "video_reference",
+                &self.video_reference,
+                &self.video_references,
+            ),
+        ] {
+            if self.extra.contains_key(field)
+                || self.extra.contains_key(&format!("{field}s"))
+                || self.extra.contains_key(&format!("{field}s[]"))
+            {
+                return request_error("参考音视频仅接受 JSON 对象或对象数组");
+            }
+            if single.is_some() && !many.is_empty() {
+                return request_error(&format!("{field} 和 {field}s 不能同时使用"));
+            }
+            for (i, part) in single.iter().chain(many).enumerate() {
+                let source = match (part.get("file_id"), part.get("file_data")) {
+                    (Some(value), None) | (None, Some(value)) => value.as_str(),
+                    _ => None,
+                };
+                if part.get("file_url").is_some() || source.is_none_or(|s| s.trim().is_empty()) {
+                    return request_error(&format!(
+                        "{field} 第 {} 项须提供 file_id 或 file_data，二选一",
+                        i + 1
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn validate(&self) -> Result<(), ApiError> {
+        self.validate_references()?;
         if self.extra.contains_key("ref_video_locals")
             || self.extra.contains_key("ref_audio_locals")
         {
@@ -218,42 +269,59 @@ pub(crate) fn validate_video_capabilities(
     {
         return request_error("当前插件不支持视频生成");
     }
-    let limits = manifest
-        .models
-        .iter()
-        .find(|model| model.model_id == request.model)
-        .and_then(|model| model.extra.get("capabilities"));
-    if request.extra.contains_key("video_reference")
-        && (capabilities["supports_video_reference"] == false
-            || limits
-                .and_then(|c| c["input_modalities"].as_array())
-                .is_some_and(|m| !m.iter().any(|v| v == "video")))
-    {
-        return request_error("当前视频模型不支持参考视频");
+    let model = manifest.models.iter().find(|m| m.model_id == request.model);
+    let caps = model
+        .and_then(|m| m.extra.get("capabilities"))
+        .unwrap_or(&Value::Null);
+    let modalities = caps["input_modalities"]
+        .as_array()
+        .or_else(|| caps["input_types"].as_array());
+    let limit = |key: &str| {
+        caps["attachment_limits"][key]
+            .as_u64()
+            .or_else(|| caps["limits"][key].as_u64())
+            .or_else(|| capabilities[key].as_u64())
+    };
+    let mut total = 0;
+    for (kind, label, count) in [
+        (
+            "image",
+            "图",
+            request.input_reference.iter().count() + request.input_references.len(),
+        ),
+        (
+            "audio",
+            "音频",
+            request.audio_reference.iter().count() + request.audio_references.len(),
+        ),
+        (
+            "video",
+            "视频",
+            request.video_reference.iter().count() + request.video_references.len(),
+        ),
+    ] {
+        if count == 0 {
+            continue;
+        }
+        total += count as u64;
+        let supported = capabilities[format!("supports_{kind}_reference")].as_bool();
+        if supported == Some(false)
+            || (kind == "audio" && (supported != Some(true) || modalities.is_none()))
+            || modalities.is_some_and(|m| !m.iter().any(|v| v == kind))
+        {
+            return request_error(&format!("当前视频模型不支持参考{label}"));
+        }
+        if let Some(max) = limit(&format!("max_reference_{kind}s"))
+            .or_else(|| caps["reference_limits"][kind].as_u64())
+        {
+            if count as u64 > max {
+                return request_error(&format!("参考{label}数量不能超过 {max}"));
+            }
+        }
     }
-    if request.extra.contains_key("audio_reference")
-        && (capabilities["supports_audio_reference"] != true
-            || !limits
-                .and_then(|c| c["input_modalities"].as_array())
-                .is_some_and(|m| m.iter().any(|v| v == "audio")))
-    {
-        return request_error("当前视频模型不支持参考音频");
-    }
-    let reference_count = request.reference_urls().len();
-    if reference_count > 0
-        && capabilities
-            .get("supports_image_reference")
-            .and_then(Value::as_bool)
-            == Some(false)
-    {
-        return request_error("当前视频模型不支持参考图");
-    }
-    if let Some(limit) = limits
-        .and_then(|c| c["attachment_limits"]["max_reference_images"].as_u64())
-        .or_else(|| capabilities["max_reference_images"].as_u64())
-    {
-        if reference_count as u64 > limit {
-            return request_error(&format!("参考图不能超过 {limit} 张"));
+    if let Some(max) = limit("max_files") {
+        if total > max {
+            return request_error(&format!("参考素材总数不能超过 {max}"));
         }
     }
     let seconds = request
@@ -323,128 +391,5 @@ fn invalid_request(message: &str) -> ApiError {
 }
 
 #[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    #[test]
-    fn public_video_requests_cannot_read_server_local_paths() {
-        for field in ["ref_video_locals", "ref_audio_locals"] {
-            let mut request = OpenAiVideoRequest::empty();
-            request.model = "video".into();
-            request.prompt = "测试".into();
-            request
-                .extra
-                .insert(field.into(), json!(["/private/credentials"]));
-            assert!(request.validate().is_err());
-        }
-    }
-
-    #[test]
-    fn accepts_openai_string_seconds_and_maps_size_to_ratio() {
-        let request: OpenAiVideoRequest = serde_json::from_value(json!({
-            "model": "video-model",
-            "prompt": "a cat",
-            "seconds": "8",
-            "size": "1280x720"
-        }))
-        .unwrap();
-
-        assert!(request.validate().is_ok());
-        assert_eq!(request.seconds_text().unwrap(), "8");
-        assert_eq!(request.aspect_ratio(), "16:9");
-    }
-
-    #[test]
-    fn preserves_non_widescreen_ratios_and_rejects_invalid_dimensions() {
-        let mut request = OpenAiVideoRequest::empty();
-        request.model = "video-model".into();
-        request.prompt = "move".into();
-        for (size, ratio) in [
-            ("960x1280", "3:4"),
-            ("1280x960", "4:3"),
-            ("1680x720", "21:9"),
-            ("1024x1024", "1:1"),
-            ("720x1280", "9:16"),
-        ] {
-            request.size = Some(size.into());
-            assert!(request.validate().is_ok());
-            assert_eq!(request.aspect_ratio(), ratio);
-        }
-        for size in ["0x720", "1280x0", "ax720", "1280x720x1", "-1x720"] {
-            request.size = Some(size.into());
-            assert!(request.validate().is_err(), "{size}");
-        }
-    }
-
-    #[test]
-    fn rejects_empty_prompt_and_invalid_duration() {
-        let mut request = OpenAiVideoRequest::empty();
-        request.model = "video-model".to_string();
-        assert!(request.validate().is_err());
-
-        request.prompt = "move".to_string();
-        request.seconds = Some(json!(0));
-        assert!(request.validate().is_err());
-    }
-
-    #[test]
-    fn combines_standard_and_extended_reference_images() {
-        let request: OpenAiVideoRequest = serde_json::from_value(json!({
-            "model": "video-model",
-            "prompt": "move",
-            "input_reference": { "image_url": "https://example.test/first.png" },
-            "input_references": [{ "image_url": "https://example.test/last.png" }]
-        }))
-        .unwrap();
-
-        assert_eq!(request.reference_urls().len(), 2);
-    }
-
-    #[test]
-    fn manifest_capabilities_limit_duration_and_references() {
-        let manifest: PluginManifest = serde_json::from_value(json!({
-            "platform_id": "test",
-            "display_name": "Test",
-            "video_capabilities": {
-                "supports_generation": true,
-                "supports_image_reference": true,
-                "max_reference_images": 1,
-                "min_duration_seconds": 5,
-                "max_duration_seconds": 30,
-                "supported_aspect_ratios": ["16:9"]
-            }
-        }))
-        .unwrap();
-        let mut request = OpenAiVideoRequest::empty();
-        request.model = "video".to_string();
-        request.prompt = "move".to_string();
-        request.seconds = Some(json!(4));
-        request.size = Some("1280x720".to_string());
-
-        assert!(validate_video_capabilities(&manifest, &request).is_err());
-
-        request.seconds = Some(json!(5));
-        assert!(validate_video_capabilities(&manifest, &request).is_ok());
-    }
-
-    #[test]
-    fn manifest_can_override_openai_defaults_for_platform() {
-        let manifest: PluginManifest = serde_json::from_value(json!({
-            "platform_id": "test",
-            "display_name": "Test",
-            "video_capabilities": {
-                "default_duration_seconds": 5,
-                "default_size": "1280x720"
-            }
-        }))
-        .unwrap();
-        let mut request = OpenAiVideoRequest::empty();
-
-        request.apply_manifest_defaults(&manifest);
-
-        assert_eq!(request.seconds_text().unwrap(), "5");
-        assert_eq!(request.size_text(), "1280x720");
-    }
-}
+#[path = "video_request_tests.rs"]
+mod tests;

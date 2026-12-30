@@ -41,16 +41,16 @@ function doubaoCliFiles(ctx) {
       throw new Error('invalid_input: 参考图格式无效')
     add(path, '参考图' + (i + 1) + '.' + mime.split('/')[1])
   }
-  for (const path of ctx.ref_audio_locals || []) {
+  for (const [index, path] of (ctx.ref_audio_locals || []).entries()) {
     if (!/\.(wav|mp3)$/i.test(path)) throw new Error('invalid_input: 参考音频格式无效')
     doubaoInspectAudio({ path })
-    add(path, '参考音频1.' + path.split('.').pop().toLowerCase())
+    add(path, '参考音频' + (index + 1) + '.' + path.split('.').pop().toLowerCase())
   }
-  for (const path of ctx.ref_video_locals || []) {
+  for (const [index, path] of (ctx.ref_video_locals || []).entries()) {
     const info = host.call('file.inspect_media', { path })
     if (!/\.(mp4|mov)$/i.test(path) || !info.has_video || !(info.duration > 0))
       throw new Error('invalid_input: 参考视频无效')
-    add(path, '参考视频1.' + path.split('.').pop().toLowerCase())
+    add(path, '参考视频' + (index + 1) + '.' + path.split('.').pop().toLowerCase())
   }
   return files
 }
@@ -136,7 +136,8 @@ function doubaoCliSubmit(ctx, session, prompt, options, confirmation, retry = 0)
         (files.length
           ? '当前工作目录中的' +
             files.map((f) => f.name).join('、') +
-            '全部作为实际参考传给视频工具，缺少任何素材则暂停，不要改成纯文生视频。\n'
+            '全部作为实际参考传给视频工具，缺少任何素材则暂停，不要改成纯文生视频。\n' +
+            doubaoReferenceOrder(ctx.ref_audio_locals?.length, ctx.ref_video_locals?.length)
           : '') +
         prompt.replace(/[。！？]+$/, '') +
         '。直接生成，不要询问。'

@@ -149,7 +149,14 @@ export const videoRequest = fields([
     '[]',
     'MediaGen 多参考图扩展，每项结构同 input_reference。',
   ],
-  ['audio_reference', 'object（JSON）', '否', '未设置', '参考音频，最多一条 WAV 或 MP3。'],
+  ['audio_reference', 'object（JSON）', '否', '未设置', '单条参考音频，支持 WAV 或 MP3。'],
+  [
+    'audio_references',
+    'array<object>（JSON）',
+    '否',
+    '[]',
+    '多条参考音频，每项结构同 audio_reference，按数组顺序从 1 编号。与单条字段互斥。',
+  ],
   ['audio_reference.file_id', 'string', '音频来源二选一', '—', '同一 API Key 上传的音频文件 ID。'],
   [
     'audio_reference.file_data',
@@ -158,12 +165,13 @@ export const videoRequest = fields([
     '—',
     '音频 Data URL，或搭配 filename 的 Base64。',
   ],
+  ['video_reference', 'object（JSON）', '否', '未设置', '单条参考视频，支持 MP4 或 MOV。'],
   [
-    'video_reference',
-    'object（JSON）',
+    'video_references',
+    'array<object>（JSON）',
     '否',
-    '未设置',
-    '豆包工作最多附带一条 MP4 或 MOV，实际能力由模型决定。',
+    '[]',
+    '多条参考视频，每项结构同 video_reference，按数组顺序从 1 编号。与单条字段互斥。',
   ],
   [
     'video_reference.file_id',

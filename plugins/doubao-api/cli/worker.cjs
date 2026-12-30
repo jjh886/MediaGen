@@ -132,6 +132,12 @@ async function generate(dir, prompt, refs, resume) {
   }
 }
 
+const extensions = {
+  图: ['jpg', 'jpeg', 'png', 'webp'],
+  视频: ['mp4', 'mov'],
+  音频: ['wav', 'mp3'],
+}
+
 async function handle(req) {
   const match = /^\/jobs\/([a-f0-9]{64})(\/confirm)?$/.exec(req.url)
   if (!match || req.headers['x-account'] !== account) return { phase: 'denied' }
@@ -167,18 +173,16 @@ async function handle(req) {
   if (resume && (!/^\d{15,22}$/.test(resume) || status(base).id !== resume))
     return { phase: 'invalid' }
   const refs = new Map()
+  const counts = new Map()
   for (const [i, name] of files.entries()) {
     const f = form.get('ref' + i)
-    if (
-      typeof name !== 'string' ||
-      !/^(?:参考图[1-9]\d?\.(?:jpg|jpeg|png|webp)|参考视频1\.(?:mp4|mov)|参考音频1\.(?:wav|mp3))$/.test(
-        name
-      ) ||
-      typeof f?.arrayBuffer !== 'function' ||
-      !f.size ||
-      refs.has(name)
-    )
-      return { phase: 'invalid' }
+    const part =
+      typeof name === 'string' && /^参考(图|视频|音频)([1-9]\d?)\.([a-z0-9]+)$/.exec(name)
+    if (!part || typeof f?.arrayBuffer !== 'function' || !f.size) return { phase: 'invalid' }
+    const [, kind, number, ext] = part
+    const next = (counts.get(kind) || 0) + 1
+    if (Number(number) !== next || !extensions[kind].includes(ext)) return { phase: 'invalid' }
+    counts.set(kind, next)
     refs.set(name, f)
   }
   // mkdir 是独占提交点。重复 POST、网络超时和进程重启均不重跑已接单的任务。

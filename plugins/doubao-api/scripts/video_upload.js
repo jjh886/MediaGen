@@ -32,7 +32,7 @@ function doubaoVideoPart(session, store, url, body, contentType, crc) {
   return response.body.data
 }
 
-function doubaoUploadVideoReference(session, path, messageId, selected) {
+function doubaoUploadVideoReference(session, path, messageId, selected, number) {
   if (selected.kind !== 'video') throw new Error('invalid_input: 所选豆包模型不支持参考视频')
   const info = host.call('file.inspect_media', { path })
   if (!info.has_video || !Number.isFinite(info.duration) || !(info.duration > 0))
@@ -130,7 +130,7 @@ function doubaoUploadVideoReference(session, path, messageId, selected) {
   const meta = video.VideoMeta || {}
   const uri = 'vod://' + prepared.service_id + '/' + video.Vid
   const identifier = apiTextUuid()
-  const name = '参考视频1.' + path.split('.').pop().toLowerCase()
+  const name = '参考视频' + number + '.' + path.split('.').pop().toLowerCase()
   const registered = doubaoRequest(session, '/alice/resource/register', {
     tenant_id: '4',
     scene_id: '133',

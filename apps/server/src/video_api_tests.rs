@@ -149,6 +149,14 @@ async fn running_video_can_be_cancelled() {
 }
 
 pub(crate) fn video_state(label: &str, content_url: &str, delay_ms: u64) -> ServerState {
+    let script = format!(
+        "function main(ctx) {{ if (ctx.model_id !== 'fake-video') throw Error('expected canonical model'); host.sleep({delay_ms}); return {{ videos: [{{ video_url: '{}' }}] }}; }}",
+        content_url.replace('\'', "")
+    );
+    video_state_with_script(label, &script)
+}
+
+pub(crate) fn video_state_with_script(label: &str, script: &str) -> ServerState {
     let root = std::env::temp_dir().join(format!("mediagen-video-api-{label}"));
     let plugin_root = root.join("plugins");
     let plugin_dir = plugin_root.join("fake-video");
@@ -181,10 +189,7 @@ pub(crate) fn video_state(label: &str, content_url: &str, delay_ms: u64) -> Serv
                 "generate_video": {
                     "steps": [{
                         "action": "plugin.run_js",
-                        "script": format!(
-                            "function main(ctx) {{ if (ctx.model_id !== 'fake-video') throw Error('expected canonical model'); host.sleep({delay_ms}); return {{ videos: [{{ video_url: '{}' }}] }}; }}",
-                            content_url.replace('\'', "")
-                        ),
+                        "script": script,
                         "save_as": "result"
                     }]
                 }

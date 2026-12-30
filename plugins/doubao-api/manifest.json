@@ -352,11 +352,12 @@
           "note": "使用豆包工作订阅。模型权限以实际调用为准，工作会话本身也可能计费。"
         },
         "attachment_limits": {
-          "max_files": null,
+          "max_files": 24,
           "file_bytes": null,
           "source": "https://www.doubao.com/",
-          "note": "可附参考图、一条参考音频和一条参考视频。实际组合以豆包工作校验为准。",
-          "max_reference_videos": 1
+          "note": "支持多张参考图、多条参考音频和参考视频，各类型独立编号。实际组合以豆包工作校验为准。",
+          "max_reference_audios": null,
+          "max_reference_videos": null
         },
         "file_extensions": ["png", "jpg", "jpeg", "webp", "mp3", "wav", "mp4", "mov"],
         "reasoning": {
@@ -383,11 +384,12 @@
           "note": "使用豆包工作订阅。模型权限以实际调用为准，工作会话本身也可能计费。"
         },
         "attachment_limits": {
-          "max_files": null,
+          "max_files": 24,
           "file_bytes": null,
           "source": "https://www.doubao.com/",
-          "note": "可附参考图、一条参考音频和一条参考视频。实际组合以豆包工作校验为准。",
-          "max_reference_videos": 1
+          "note": "支持多张参考图、多条参考音频和参考视频，各类型独立编号。实际组合以豆包工作校验为准。",
+          "max_reference_audios": null,
+          "max_reference_videos": null
         },
         "file_extensions": ["png", "jpg", "jpeg", "webp", "mp3", "wav", "mp4", "mov"],
         "reasoning": {
@@ -414,11 +416,12 @@
           "note": "使用豆包工作订阅。模型权限以实际调用为准，工作会话本身也可能计费。"
         },
         "attachment_limits": {
-          "max_files": null,
+          "max_files": 24,
           "file_bytes": null,
           "source": "https://www.doubao.com/",
-          "note": "可附参考图、一条参考音频和一条参考视频。实际组合以豆包工作校验为准。",
-          "max_reference_videos": 1
+          "note": "支持多张参考图、多条参考音频和参考视频，各类型独立编号。实际组合以豆包工作校验为准。",
+          "max_reference_audios": null,
+          "max_reference_videos": null
         },
         "file_extensions": ["png", "jpg", "jpeg", "webp", "mp3", "wav", "mp4", "mov"],
         "reasoning": {
@@ -445,11 +448,12 @@
           "note": "使用豆包工作订阅。模型权限以实际调用为准，工作会话本身也可能计费。"
         },
         "attachment_limits": {
-          "max_files": null,
+          "max_files": 24,
           "file_bytes": null,
           "source": "https://www.doubao.com/",
-          "note": "可附参考图、一条参考音频和一条参考视频。实际组合以豆包工作校验为准。",
-          "max_reference_videos": 1
+          "note": "支持多张参考图、多条参考音频和参考视频，各类型独立编号。实际组合以豆包工作校验为准。",
+          "max_reference_audios": null,
+          "max_reference_videos": null
         },
         "file_extensions": ["png", "jpg", "jpeg", "webp", "mp3", "wav", "mp4", "mov"],
         "reasoning": {
@@ -476,11 +480,12 @@
           "note": "使用豆包工作订阅。模型权限以实际调用为准，工作会话本身也可能计费。"
         },
         "attachment_limits": {
-          "max_files": null,
+          "max_files": 24,
           "file_bytes": null,
           "source": "https://www.doubao.com/",
-          "note": "可附参考图、一条参考音频和一条参考视频。实际组合以豆包工作校验为准。",
-          "max_reference_videos": 1
+          "note": "支持多张参考图、多条参考音频和参考视频，各类型独立编号。实际组合以豆包工作校验为准。",
+          "max_reference_audios": null,
+          "max_reference_videos": null
         },
         "file_extensions": ["png", "jpg", "jpeg", "webp", "mp3", "wav", "mp4", "mov"],
         "reasoning": {
@@ -507,11 +512,12 @@
           "note": "使用豆包工作订阅。模型权限以实际调用为准，工作会话本身也可能计费。"
         },
         "attachment_limits": {
-          "max_files": null,
+          "max_files": 24,
           "file_bytes": null,
           "source": "https://www.doubao.com/",
-          "note": "可附参考图、一条参考音频和一条参考视频。实际组合以豆包工作校验为准。",
-          "max_reference_videos": 1
+          "note": "支持多张参考图、多条参考音频和参考视频，各类型独立编号。实际组合以豆包工作校验为准。",
+          "max_reference_audios": null,
+          "max_reference_videos": null
         },
         "file_extensions": ["png", "jpg", "jpeg", "webp", "mp3", "wav", "mp4", "mov"],
         "reasoning": {
