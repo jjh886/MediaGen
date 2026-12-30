@@ -129,7 +129,11 @@ function doubaoVideoPending(reply) {
       block.content?.generic_tool_block?.tool_name === 'video_generation' ||
       doubaoBlockCreations(block).some((item) => item.video?.vid) ||
       /已.{0,15}提交.{0,20}(?:视频|任务)|(?:视频|任务).{0,12}(?:生成中|正在生成|已提交|排队中|已受理)|正在生成(?:中|视频)/.test(
-        block.content?.text_block?.text || ''
+        // “没有已提交的任务”不是提交回执，其他句子的进度信息仍然有效。
+        (block.content?.text_block?.text || '').replace(
+          /(?:没有|并无|不存在|(?:无法|不能)取回)已经?提交/g,
+          ''
+        )
       )
   )
 }

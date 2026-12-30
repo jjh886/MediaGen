@@ -179,6 +179,8 @@ function doubaoWorkConfirm(session, state, options) {
     const no = choices.find((o) => o.label === '暂不生成')
     const plan = state.text
       .toLowerCase()
+      // 保留参数行的分隔，避免“比例 16:9”与下一行“条数 1 条”拼成“9条”。
+      .replace(/[\r\n]+/g, '，')
       .replace(/[`*\s|]/g, '')
       .replace(/：/g, ':')
     const modelNames =
@@ -193,6 +195,8 @@ function doubaoWorkConfirm(session, state, options) {
             .replace(/(\d)(flash|fast|mini|pro|std)$/, '$1-$2') === options.model
       )
     const titleOk =
+      title === '确认是否生成视频？本次预计消耗以实际生成扣费为准（额度计算工具暂不可用）。' ||
+      title === '确认是否生成视频？本次预计消耗以生成时实际计费为准。' ||
       /^确认是否生成视频[？?](?:(?:本次)?额度(?:预估)?工具(?:当前|暂时|暂)?不可用[，,。]?(?:未取得预估消耗数值|(?:暂无法预估消耗[，,])?实际(?:消耗|扣费)以生成(?:结果|后扣费|后实际扣费)(?:与额度计算)?为准[，,。]?(?:仅使用订阅额度)?)|本次预计消耗\s*\d+(?:\.\d+)?\s*(?:点|订阅|免费|团队订阅)\s*(?:点|额度)?)?[。？?]?$/.test(
         title
       )
@@ -223,9 +227,9 @@ function doubaoWorkConfirm(session, state, options) {
       !modelOK ||
       !matches(/\d+:\d+/g, options.ratio) ||
       !matches(/\d{3,4}p/g, options.resolution) ||
-      !matches(/\d+条/g, '1条') ||
+      !matches(/\d+条(?!数)/g, '1条') ||
       !durationOK ||
-      /充值|额外付费|购买|升级套餐|修改规格|素材缺失|未找到|更换模型|开通|支付|人民币|现金|银行卡|验证码/.test(
+      /充值|额外付费|购买|升级套餐|修改规格|素材缺失|缺少素材|缺少参考|未找到|更换模型|开通|支付|人民币|现金|银行卡|验证码/.test(
         plan
       )
     )
