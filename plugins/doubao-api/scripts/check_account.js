@@ -10,15 +10,16 @@ function main(ctx) {
       section,
       team ? overview.enterprise_subscription?.display?.short_name || '企业' : ''
     )
-    if (team && !session.auth.verification_required) {
-      const video = doubaoVideoQuota(session)
-      if (video) quota.push(video)
-    }
+    const video = team && !session.auth.verification_required ? doubaoVideoQuota(session) : null
+    if (video) quota.push(video)
+    // 团队套餐点数和视频剩余次数独立返回。还有视频次数时，不能把整个账号停用。
+    const subscriptionExhausted = section?.usage_exhausted === true
+    const exhausted = subscriptionExhausted && !(video?.remaining_count > 0)
     return {
       logged_in: true,
       status: session.auth.verification_required
         ? 'verification_required'
-        : section?.usage_exhausted
+        : exhausted
           ? 'daily_quota_exhausted'
           : 'available',
       user_id: String(user.user_id_str || user.user_id),
@@ -28,9 +29,11 @@ function main(ctx) {
       avatar_url: user.avatar_url || '',
       reason: session.auth.verification_required
         ? '账号登录有效，但生成请求需要在登录窗口完成验证'
-        : section?.usage_exhausted
+        : exhausted
           ? '豆包当前使用额度已耗尽'
-          : '豆包登录有效',
+          : subscriptionExhausted
+            ? '团队套餐点数已用完，仍有视频次数，具体型号可用性以平台为准'
+            : '豆包登录有效',
       quota_windows: quota,
     }
   } catch (error) {
