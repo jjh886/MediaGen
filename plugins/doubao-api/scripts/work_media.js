@@ -174,6 +174,31 @@ function doubaoWorkWait(session, conversationId, selected, options, input) {
       continue
     }
     const { user, replies } = doubaoWorkTurn(messages, localId)
+    if (video && input?.cli && doubaoVideoUnchargedTask(replies)) {
+      const saved = host.checkpoint()
+      const previous = saved.cli_retry_ids?.length || 0
+      const retries = saved.cli_retries ?? previous
+      if (retries >= 3)
+        throw new Error('work_video_uncharged: 豆包视频生成失败，已重试 3 次，本次未扣视频生成额度')
+      if (
+        !saved.cli_job ||
+        messages.filter((m) => Number(m.user_type) === 1).length !==
+          1 + previous + Number(!!saved.cli_confirmed)
+      )
+        throw new Error('work_video_uncharged: 豆包视频生成失败，未扣视频生成额度，无法核对原请求')
+      conversationId = doubaoCliSubmit(
+        input.ctx,
+        session,
+        input.prompt,
+        options,
+        undefined,
+        retries + 1
+      )
+      localId = host.checkpoint().local_message_id
+      pending = false
+      finishedAt = undefined
+      continue
+    }
     if (video && replies.some(doubaoVideoPending)) pending = true
     if (
       video &&
@@ -277,6 +302,7 @@ function doubaoWorkGenerate(ctx, selected, prompt) {
     }
   }
   const items = doubaoWorkWait(session, conversationId, selected, options, input)
+  conversationId = host.checkpoint().conversation_id || conversationId
   const result = {
     success: true,
     status: 'done',

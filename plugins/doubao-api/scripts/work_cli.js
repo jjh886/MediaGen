@@ -110,18 +110,26 @@ function doubaoCliHistory(session, id) {
   }
 }
 
-function doubaoCliSubmit(ctx, session, prompt, options, confirmation) {
+function doubaoCliSubmit(ctx, session, prompt, options, confirmation, retry = 0) {
   const saved = host.checkpoint() || {}
-  const job = saved.cli_job || doubaoHash(ctx.workspace_dir)
+  // 每轮重试使用独立作业，不传 resume。相同轮次中断恢复仍查同一作业。
+  const job = retry
+    ? doubaoHash(saved.cli_job + '/retry')
+    : saved.cli_job || doubaoHash(ctx.workspace_dir)
   const confirm = !!confirmation
   const previous = confirm ? saved.conversation_id : ''
-  // 给 8 路执行中等待启动的任务预留时间，CLI 自身仍限制在 10 分钟内。
+  // 给等待启动的任务预留时间，CLI 自身仍限制在 10 分钟内。
   const deadline = Date.now() + 16 * 60 * 1000
   let state = doubaoCliCall(session, job, confirm)
+  if (retry && state.phase !== 'absent')
+    throw new Error('PROVIDER_SUBMISSION_UNKNOWN: 本轮已有提交记录，请恢复原任务')
   if (state.phase === 'absent') {
-    if (saved.cli_job && (!confirm || saved.cli_confirming))
+    if (!retry && saved.cli_job && (!confirm || saved.cli_confirming))
       throw new Error('PROVIDER_SUBMISSION_UNKNOWN: 原工作任务回执缺失，不重复提交')
-    const files = confirm ? [] : doubaoCliFiles(ctx)
+    // CLI 每轮在空工作目录运行。确认也要带齐原文件，不能只靠前一轮的上传记录。
+    const files = doubaoCliFiles(ctx)
+    if ((confirm || retry) && files.length !== saved.reference_count)
+      throw new Error('work_media_incomplete: 参考素材数量不一致，已停止提交')
     const instruction = confirm
       ? confirmation
       : doubaoVideoInstruction(options) +
@@ -132,6 +140,9 @@ function doubaoCliSubmit(ctx, session, prompt, options, confirmation) {
           : '') +
         prompt.replace(/[。！？]+$/, '') +
         '。直接生成，不要询问。'
+    const digest = doubaoHash(instruction)
+    if (retry && saved.cli_original_digest && digest !== saved.cli_original_digest)
+      throw new Error('work_media_incomplete: 原始提示词不一致，已停止重试')
     const path = ctx.workspace_dir + '/cli-request.json'
     if (!/^\/[A-Za-z0-9._/-]+$/.test(path)) throw new Error('invalid_input: 工作目录无效')
     host.call('file.write_json', {
@@ -141,13 +152,15 @@ function doubaoCliSubmit(ctx, session, prompt, options, confirmation) {
     const form = ['--form', 'spec=@' + path]
     files.forEach((f, i) => form.push('--form', 'ref' + i + '=@' + f.path))
     host.checkpoint({
-      ...saved,
+      ...(retry ? {} : saved),
+      cli_retries: retry || saved.cli_retries || 0,
+      cli_original_digest: confirm ? saved.cli_original_digest : digest,
       phase: 'submitting',
       cli_job: job,
       cli_confirming: confirm,
       media_options: options,
-      reference_count: confirm ? saved.reference_count : files.length,
-      cli_prompt_digest: doubaoHash(instruction),
+      reference_count: files.length,
+      cli_prompt_digest: digest,
     })
     try {
       state = doubaoCliCall(session, job, confirm, form)
@@ -221,7 +234,8 @@ function doubaoCliConfirm(session, input, options, replies, messages, user) {
   const text = blocks.map((b) => b.content?.text_block?.text || '').join('\n')
   const specs = doubaoVideoSpecAnswers(card, options, saved)
   if (!specs) {
-    if (!/(?:尚未|还未|未)(?:调用视频生成|提交生成|开始生成|发起生成)/.test(text)) return false
+    if (!/(?:尚未|还未|未)(?:调用视频生成|提交生成|开始生成|发起生成)|本次尚未生成视频/.test(text))
+      return false
     try {
       doubaoCheckVideoConfirmation(card, text, options, saved, true)
     } catch (error) {

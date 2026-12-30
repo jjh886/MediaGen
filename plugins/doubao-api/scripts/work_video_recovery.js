@@ -122,6 +122,47 @@ function doubaoVideoHandleQuestions(session, state, options) {
 }
 
 // 助手正文结束不等于异步视频结束。表述已提交时只读等待，既不视作成片也不补发。
+// 只能由豆包的异步失败回执授权重试，聊天文字、工具已调用或回读超时都不够。
+function doubaoVideoUnchargedTask(replies) {
+  let failed
+  let submissions = 0
+  for (const reply of replies) {
+    doubaoCheckCommerce(reply)
+    const blocks = reply.content_block || []
+    if (
+      reply.ext?.is_finish !== '1' ||
+      blocks.some((b) => b.content?.interaction_ask_block || doubaoBlockCreations(b).length)
+    )
+      return
+    const text = blocks
+      .map((b) => b.content?.text_block?.text || '')
+      .join('')
+      .trim()
+    if (
+      /限频|频控|频率限制|请求过于密集|审核|违规|验证|未授权|禁止重试|不要重试|不可重试/.test(text)
+    )
+      return
+    const tools = doubaoWorkMetadata(reply.ext?.ai_creation_tool_list)
+    if (!Array.isArray(tools) || tools.length !== 1) return
+    const tool = tools[0]
+    if (tool?.tool_name !== 'video_generation' || tool.file_type !== 'video') return
+    if (tool.status === 4 && !tool.failure_reason) {
+      submissions++
+      continue
+    }
+    if (
+      failed ||
+      tool.status !== 5 ||
+      tool.failure_reason !== 'tool_failed' ||
+      !/^\d{1,24}$/.test(tool.task_id) ||
+      text !== '视频生成失败，请稍后重试。本次未消耗视频生成额度。'
+    )
+      return
+    failed = tool.task_id
+  }
+  if (submissions === 1) return failed
+}
+
 function doubaoVideoPending(reply) {
   if (reply.ext?.use_creation === '1' || reply.ext?.ai_creation_tool_list) return true
   return (reply.content_block || []).some(

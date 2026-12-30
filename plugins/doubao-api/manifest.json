@@ -3,6 +3,12 @@
   "adapter_mode": "api",
   "failure_strategy": [
     {
+      "contains_any": ["work_video_uncharged"],
+      "category": "upstream_failure",
+      "retry_action": "fail",
+      "usage_consumed": false
+    },
+    {
       "contains_any": ["work_permission_denied"],
       "category": "permission_denied",
       "retry_action": "fail",

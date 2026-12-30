@@ -167,7 +167,7 @@ async function handle(req) {
     !!resume !== !!match[2]
   )
     return { phase: 'invalid' }
-  if (resume && (!/^\d{15,22}$/.test(resume) || status(base).id !== resume || files.length))
+  if (resume && (!/^\d{15,22}$/.test(resume) || status(base).id !== resume))
     return { phase: 'invalid' }
   const refs = new Map()
   for (const [i, name] of files.entries()) {
