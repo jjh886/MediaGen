@@ -118,6 +118,12 @@ function doubaoWorkCreations(replies, selected, count) {
     const blocks = message.content_block || []
     const text = blocks.map((b) => b.content?.text_block?.text || '').join('\n')
     if (selected.kind === 'video' && blocks.some((b) => b.content?.interaction_ask_block)) continue
+    if (
+      selected.kind === 'video' &&
+      /生成失败|未受理|未开始生成/.test(text) &&
+      /频控|频率限制|请求过于密集/.test(text)
+    )
+      throw new Error('work_media_incomplete: 豆包视频生成触发频率限制，未自动重试')
     if (/未授权人脸|素材合规承诺/.test(text))
       throw new Error(
         'work_permission_denied: 豆包要求确认真人肖像素材的使用授权，请检查内容生成与产物设置'

@@ -7,6 +7,7 @@ const { spawn } = require('node:child_process')
 const { createInterface } = require('node:readline')
 const { once } = require('node:events')
 const { Readable } = require('node:stream')
+const { setTimeout: sleep } = require('node:timers/promises')
 
 const root = path.join(process.env.HOME, 'video-jobs')
 const account = process.env.DOUBAO_ACCOUNT_HASH
@@ -15,6 +16,26 @@ if (!/^[a-f0-9]{64}$/.test(account) || process.env.LISTEN_FDS !== '1')
 process.umask(0o077)
 fs.mkdirSync(root, { recursive: true })
 const running = new Set()
+// 一个工作账号对应一个 worker。仅错开新会话和确认续办的启动时刻，不等上一个视频完成。
+const startGapMs = 25_000
+let nextStart = 0
+let turn = Promise.resolve()
+const waiting = new Map()
+
+function reserveStart(dir) {
+  waiting.set(dir, performance.now())
+  const slot = turn.then(async () => {
+    while (performance.now() < nextStart) await sleep(Math.ceil(nextStart - performance.now()))
+    const lastPoll = waiting.get(dir)
+    waiting.delete(dir)
+    // MediaGen 每 3 秒查一次进度。调用方已离开时不要继续启动排队的付费任务。
+    if (performance.now() - lastPoll > 30_000) return false
+    nextStart = performance.now() + startGapMs
+    return true
+  })
+  turn = slot.catch(() => {})
+  return slot
+}
 const model = process.env.DOUBAO_DISPATCH_MODEL || 'GLM 5.4'
 if (!['GLM 5.4', 'DeepSeek V4.1 Flash', 'Kimi K3.1 Pro', 'auto'].includes(model))
   throw Error('invalid model')
@@ -24,6 +45,7 @@ function record(dir, state) {
   fs.renameSync(path.join(dir, 'next.json'), path.join(dir, 'state.json'))
 }
 function status(dir) {
+  if (waiting.has(dir)) waiting.set(dir, performance.now())
   if (!fs.existsSync(dir)) return { phase: 'absent' }
   if (!fs.existsSync(path.join(dir, 'state.json')))
     return { phase: running.has(dir) ? 'running' : 'unknown' }
@@ -42,6 +64,15 @@ async function generate(dir, prompt, refs, resume) {
         flag: 'wx',
       })
     }
+    // 排队期间释放大文件。目录已独占，重复提交只会取回该任务的状态。
+    const names = new Set(refs.keys())
+    refs.clear()
+    if (!(await reserveStart(dir))) {
+      state.phase = 'abandoned'
+      return
+    }
+    state.started_at = Date.now()
+    record(dir, state)
     const args = ['--permission-mode', 'ask_always', '--output-format', 'stream-json']
     if (resume) args.push('--resume', resume)
     else if (model !== 'auto') args.push('--model', model)
@@ -86,7 +117,7 @@ async function generate(dir, prompt, refs, resume) {
           batches.set(b.id, b.input.path_list)
         if (b.type === 'tool_result' && !b.is_error)
           for (const file of batches.get(b.tool_use_id) || []) {
-            if (typeof file === 'string' && refs.has(path.basename(file)))
+            if (typeof file === 'string' && names.has(path.basename(file)))
               uploaded.add(path.basename(file))
           }
       }
@@ -97,6 +128,7 @@ async function generate(dir, prompt, refs, resume) {
   } catch {
     state.phase = 'unknown'
   } finally {
+    waiting.delete(dir)
     record(dir, state)
     running.delete(dir)
     fs.rmSync(cwd, { recursive: true, force: true })

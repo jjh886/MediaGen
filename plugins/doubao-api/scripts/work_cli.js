@@ -115,7 +115,8 @@ function doubaoCliSubmit(ctx, session, prompt, options, confirmation) {
   const job = saved.cli_job || doubaoHash(ctx.workspace_dir)
   const confirm = !!confirmation
   const previous = confirm ? saved.conversation_id : ''
-  const deadline = Date.now() + 12 * 60 * 1000
+  // 给 8 路执行中等待启动的任务预留时间，CLI 自身仍限制在 10 分钟内。
+  const deadline = Date.now() + 16 * 60 * 1000
   let state = doubaoCliCall(session, job, confirm)
   if (state.phase === 'absent') {
     if (saved.cli_job && (!confirm || saved.cli_confirming))
@@ -160,6 +161,8 @@ function doubaoCliSubmit(ctx, session, prompt, options, confirmation) {
     host.sleep(3000)
     state = doubaoCliCall(session, job, confirm)
   }
+  if (state.phase === 'abandoned')
+    throw new Error('work_media_incomplete: 等待启动期间连接中断，未向豆包提交生成')
   if (!/^\d{15,22}$/.test(state.id) || (confirm && state.id !== previous))
     throw new Error('PROVIDER_SUBMISSION_UNKNOWN: 未取得工作任务编号，不能重复生成')
   const checkpoint = host.checkpoint()
