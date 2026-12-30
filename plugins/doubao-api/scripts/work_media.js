@@ -154,7 +154,9 @@ function doubaoWorkWait(session, conversationId, selected, options, input) {
   while (Date.now() < deadline) {
     let messages
     try {
-      messages = doubaoHistory(session, conversationId)
+      messages = input?.cli
+        ? doubaoCliHistory(session, conversationId)
+        : doubaoHistory(session, conversationId)
     } catch (error) {
       if (
         !video ||

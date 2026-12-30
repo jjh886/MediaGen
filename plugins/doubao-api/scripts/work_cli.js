@@ -92,6 +92,24 @@ function doubaoCliCall(session, job, confirm, form = []) {
   throw new Error('work_media_incomplete: 本机工作视频服务未返回有效状态，请按原任务恢复')
 }
 
+// 刚收到 CLI 的会话编号时，历史接口可能短暂不可读。这里只重读，不重新提交任务。
+function doubaoCliHistory(session, id) {
+  for (const delay of [0, 1000, 3000, 6000]) {
+    if (delay) host.sleep(delay)
+    try {
+      return doubaoHistory(session, id)
+    } catch (error) {
+      if (
+        delay === 6000 ||
+        !/temporary_unavailable: 豆包会话回读失败|unexpected EOF|connection reset|timed? ?out|HTTP 50[234]/i.test(
+          error?.message
+        )
+      )
+        throw error
+    }
+  }
+}
+
 function doubaoCliSubmit(ctx, session, prompt, options, confirmation) {
   const saved = host.checkpoint() || {}
   const job = saved.cli_job || doubaoHash(ctx.workspace_dir)
@@ -146,7 +164,7 @@ function doubaoCliSubmit(ctx, session, prompt, options, confirmation) {
     throw new Error('PROVIDER_SUBMISSION_UNKNOWN: 未取得工作任务编号，不能重复生成')
   const checkpoint = host.checkpoint()
   for (let i = 0; i < 8; i++) {
-    const messages = doubaoHistory(session, state.id)
+    const messages = doubaoCliHistory(session, state.id)
     const user = messages.find(
       (m) =>
         Number(m.user_type) === 1 &&
