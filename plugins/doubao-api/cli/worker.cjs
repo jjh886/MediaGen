@@ -36,9 +36,6 @@ function reserveStart(dir) {
   turn = slot.catch(() => {})
   return slot
 }
-const model = process.env.DOUBAO_DISPATCH_MODEL || 'GLM 5.4'
-if (!['GLM 5.4', 'DeepSeek V4.1 Flash', 'Kimi K3.1 Pro', 'auto'].includes(model))
-  throw Error('invalid model')
 
 function record(dir, state) {
   fs.writeFileSync(path.join(dir, 'next.json'), JSON.stringify(state))
@@ -73,9 +70,9 @@ async function generate(dir, prompt, refs, resume) {
     }
     state.started_at = Date.now()
     record(dir, state)
+    // 新会话交给 CLI 自动选工作模型，视频型号仍使用请求中指定的 Seedance。
     const args = ['--permission-mode', 'ask_always', '--output-format', 'stream-json']
     if (resume) args.push('--resume', resume)
-    else if (model !== 'auto') args.push('--model', model)
     // 正文只从标准输入读取，不进入命令行、进程日志或 shell。
     const child = spawn('doubao', [...args, '-p', '-'], {
       cwd,
