@@ -180,7 +180,7 @@ function doubaoWorkConfirm(session, state, options) {
     const plan = state.text
       .toLowerCase()
       // 保留参数行的分隔，避免“比例 16:9”与下一行“条数 1 条”拼成“9条”。
-      .replace(/[\r\n]+/g, '，')
+      .replace(/(?:^|[\r\n]+)[ \t]*(?:[-+*•][ \t]+)?/g, '，')
       .replace(/[`*\s|]/g, '')
       .replace(/：/g, ':')
     const modelNames =
