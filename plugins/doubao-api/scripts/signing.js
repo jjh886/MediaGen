@@ -1,3 +1,31 @@
+// 仅重试静态文件的只读下载。工作会话、生成提交和账号验证均不走这条重试路径。
+function doubaoLoadStaticSdk(url) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const result = host.call('http.request', {
+        method: 'GET',
+        url,
+        proxy: 'system',
+        timeout_ms: 60000,
+        request_control: {
+          group: 'static-sdk',
+          identity: 'public',
+          min_interval_ms: 0,
+          cache_ms: 60000,
+        },
+      })
+      return apiSessionRequireOk(result, '读取豆包安全 SDK 失败').body_text
+    } catch (error) {
+      if (
+        attempt >= 2 ||
+        !/unexpected EOF|connection reset|timed? ?out|HTTP 50[234]\b/i.test(error?.message)
+      )
+        throw error
+      host.sleep(500 * (attempt + 1))
+    }
+  }
+}
+
 function doubaoSignedRequest(session, path, body, method = 'POST', extraHeaders = {}) {
   const security = session.auth.security
   if (!security?.storage?.xmst || !session.auth.fingerprint?.screen) {
@@ -11,15 +39,7 @@ function doubaoSignedRequest(session, path, body, method = 'POST', extraHeaders 
     ) {
       throw new Error('invalid_response: 豆包安全 SDK 地址不受支持')
     }
-    session.securitySdk = apiSessionRequireOk(
-      host.call('http.request', {
-        method: 'GET',
-        url: security.sdk_url,
-        proxy: 'system',
-        timeout_ms: 60000,
-      }),
-      '读取豆包安全 SDK 失败'
-    ).body_text
+    session.securitySdk = doubaoLoadStaticSdk(security.sdk_url)
     if (!session.securitySdk || session.securitySdk.length > 2 * 1024 * 1024)
       throw new Error('invalid_response: 豆包安全 SDK 无效')
   }

@@ -42,11 +42,14 @@ function doubaoUploadVideoReference(session, path, messageId, selected) {
   const md5 = doubaoHex(
     host.call('crypto.digest_bytes', { algorithm: 'md5', data_base64: file.base64 }).value
   )
-  const prepared = doubaoRequest(session, '/alice/resource/prepare_upload', {
-    tenant_id: '4',
-    scene_id: '133',
-    resource_type: 4,
-  })
+  // 仅补申请上传凭证，不重放视频分片、入库或生成请求。
+  const prepared = doubaoRetryUpload(() =>
+    doubaoRequest(session, '/alice/resource/prepare_upload', {
+      tenant_id: '4',
+      scene_id: '133',
+      resource_type: 4,
+    })
+  )
   const applied = doubaoImagex(
     session,
     prepared.upload_auth_token,

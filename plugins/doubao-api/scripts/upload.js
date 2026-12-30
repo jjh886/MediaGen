@@ -82,6 +82,7 @@ function doubaoImagex(session, credentials, params, body, service = 'imagex') {
 
 // 上传阶段没有提交生成请求。只重试当前素材，避免重跑工作会话或冷却整个账号。
 function doubaoRetryUpload(send) {
+  const delays = [1000, 4000, 12000]
   for (let attempt = 0; ; attempt++) {
     try {
       return send(attempt)
@@ -91,11 +92,11 @@ function doubaoRetryUpload(send) {
         /HTTP (?:408|500|502|503|504)\b|unexpected EOF|connection reset|client error \(Connect\)|broken pipe|timed? ?out/i
       )
       if (!transient) throw error
-      if (attempt >= 2)
+      if (attempt >= delays.length)
         throw new Error(
           'reference_upload_network: 参考素材上传网络异常，未提交生成请求，请稍后重试'
         )
-      host.sleep(500 * (attempt + 1))
+      host.sleep(delays[attempt])
     }
   }
 }

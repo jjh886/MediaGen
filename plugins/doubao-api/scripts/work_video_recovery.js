@@ -4,11 +4,21 @@ function doubaoVideoNoTool(messages, user, replies, model) {
   const reply = replies[0]
   const ext = reply.ext || {}
   const blocks = reply.content_block || []
+  const receipt = doubaoWorkMetadata(ext.commerce_model_data_v1)
+  const models = receipt?.tracking_params?.model_keys
+  // 普通助手也会返回纯文本用量。未知回执或含媒体模型的回执不能据此补发。
+  const textOnly =
+    ext.agent_name === '豆包' &&
+    !ext.moa_skill_usage &&
+    !receipt?.model_names &&
+    Array.isArray(models) &&
+    models.length === 1 &&
+    models[0] === 'seed_default'
   if (
     ext.is_finish !== '1' ||
     ext.use_creation === '1' ||
     ext.ai_creation_tool_list ||
-    ext.commerce_model_data_v1 ||
+    (ext.commerce_model_data_v1 && !textOnly) ||
     ext.not_in_chat_context ||
     blocks.some(
       (b) =>
@@ -24,16 +34,19 @@ function doubaoVideoNoTool(messages, user, replies, model) {
     .map((b) => b.content?.text_block?.text || '')
     .join('')
     .trim()
-  const start = text.replace(/[\s*`]/g, '').slice(0, 200)
-  const refusal = start.match(/^(?:很?抱歉[，,。]*)?(?:我当前|当前我|我目前|目前我)(.+)/)?.[1]
+  const start = text.replace(/[\s*`]/g, '').slice(0, 400)
+  const refusal =
+    start.match(/^(?:很?抱歉[，,。]*)?(?:我当前|当前我|我目前|目前我|当前)(?:这边)?(.+)/)?.[1] ??
+    start.match(/说明[：:]当前我这边(没有可直接调用.+)/)?.[1]
   if (
     !refusal ||
-    /已经?(?:提交|受理|生成)|正在生成|排队中|审核|违规|验证|授权|余额|充值|配额|额度不足|额外付费|缺少素材|素材缺失/.test(
+    /已.{0,15}提交|已经?(?:受理|生成)|正在生成|排队中|审核|违规|验证|授权|余额|充值|配额|额度不足|额外付费|缺少素材|素材缺失|未开通|订阅专属|无权使用|需要升级|缺少附件|未找到附件|缺少参考|重新上传|补充素材/.test(
       text
     )
   )
     return false
   if (
+    !textOnly &&
     /^(?:没有(?:可直接调用的)?(?:video_generation(?:这个)?(?:视频)?|视频)生成(?:工具|接口)[，,。]*无法(?:直接|按)|无法直接调用内置视频生成技能)/.test(
       refusal
     )
@@ -41,9 +54,9 @@ function doubaoVideoNoTool(messages, user, replies, model) {
     return true
   // 明确表示不具备执行能力、只能整理提示词，且点名的是当前所选模型。
   const unavailable = refusal.match(
-    /^(?:没办法|没有|无法)直接调用(seedance-[a-z0-9-]+)模型(?:执行这条视频生成任务|生成视频的执行能力)[，,。]我可以帮你把这份提示词/i
+    /^(?:没办法|没有(?:可以?)?|无法|暂不支持)直接调用(seedance-[a-z0-9-]+)(?:模型)?(?:执行(?:[这该]条?)?视频生成任务|生成视频的执行(?:能力|入口)|来生成视频|的视频生成执行接口)[，,。]/i
   )
-  return !!unavailable && unavailable[1].toLowerCase() === model
+  return !!unavailable && unavailable[1].toLowerCase() === model && start.includes('提示词')
 }
 
 function doubaoVideoResumeTool(session, conversationId, options, input) {
