@@ -130,6 +130,56 @@ fn verification_only_claims_waiting_videos_for_the_recovered_account_once() {
     assert_eq!(store.task_by_id("cancelled").unwrap().status, "cancelled");
 }
 
+#[test]
+fn video_failure_preserves_model_quota_deadline_and_permissions() {
+    let store = temp_store("video-quota");
+    let until = "2027-01-07T04:32:06Z";
+    for (id, cause, code) in [
+        (
+            "quota",
+            format!(
+                "[insufficient_quota] insufficient_quota: model_quota_exhausted; resets_at={until}"
+            ),
+            "insufficient_quota",
+        ),
+        (
+            "permission",
+            "[permission_denied] account_permission_denied: 订阅未授权".into(),
+            "account_permission_denied",
+        ),
+    ] {
+        store.insert_task(TaskRecord {
+            task_kind: "video".into(),
+            ..task(id, "processing", "2026-12-31T05:35:00Z")
+        });
+        let first = store.fail_task(id, cause.clone()).unwrap();
+        let final_task = store
+            .fail_task(id, format!("generation_failed: {code}: 上游拒绝"))
+            .unwrap();
+        assert_eq!(first.completed_at, final_task.completed_at);
+        assert_eq!(final_task.error_message.as_ref(), Some(&cause));
+        let reply = crate::video_api_response::openai_video(&final_task);
+        assert_eq!(reply["error"]["code"], code);
+        if id == "quota" {
+            assert!(reply["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("2027-01-07T04:32:06"));
+        }
+    }
+    store.insert_task(TaskRecord {
+        task_kind: "video".into(),
+        ..task("ready", "completed", "2026-12-31T05:35:00Z")
+    });
+    assert_eq!(
+        store
+            .fail_task("ready", "迟到的失败".into())
+            .unwrap()
+            .status,
+        "completed"
+    );
+}
+
 fn task(id: &str, status: &str, created_at: &str) -> TaskRecord {
     TaskRecord {
         id: id.to_string(),

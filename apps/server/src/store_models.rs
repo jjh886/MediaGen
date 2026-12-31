@@ -120,6 +120,27 @@ pub struct TaskRecord {
     pub completed_at: Option<String>,
 }
 
+impl TaskRecord {
+    // 派单和等待执行只需要任务归属及状态，不能为每个等待者复制整批加密素材。
+    pub(crate) fn dispatch_snapshot(&self) -> Self {
+        Self {
+            id: self.id.clone(),
+            platform: self.platform.clone(),
+            task_kind: self.task_kind.clone(),
+            model_id: self.model_id.clone(),
+            account_id: self.account_id.clone(),
+            status: self.status.clone(),
+            created_at: self.created_at.clone(),
+            completed_at: self.completed_at.clone(),
+            prompt: String::new(),
+            result_data: None,
+            result_url: None,
+            storage_key: None,
+            error_message: None,
+        }
+    }
+}
+
 /// 持久化生成任务的调度状态，与 aiduanju 的 generation_jobs 状态保持一致。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

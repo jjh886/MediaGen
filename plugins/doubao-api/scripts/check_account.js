@@ -10,11 +10,12 @@ function main(ctx) {
       section,
       team ? overview.enterprise_subscription?.display?.short_name || '企业' : ''
     )
-    const video = team && !session.auth.verification_required ? doubaoVideoQuota(session) : null
+    const video = session.auth.verification_required ? null : doubaoVideoQuota(session)
     if (video) quota.push(video)
     // 团队套餐点数和视频剩余次数独立返回。还有视频次数时，不能把整个账号停用。
     const subscriptionExhausted = section?.usage_exhausted === true
-    const exhausted = subscriptionExhausted && !(video?.remaining_count > 0)
+    const videoAvailable = video?.unlimited === true || video?.remaining_count > 0
+    const exhausted = subscriptionExhausted && !videoAvailable
     return {
       logged_in: true,
       status: session.auth.verification_required
@@ -32,8 +33,12 @@ function main(ctx) {
         : exhausted
           ? '豆包当前使用额度已耗尽'
           : subscriptionExhausted
-            ? '团队套餐点数已用完，仍有视频次数，具体型号可用性以平台为准'
+            ? '订阅点数已用完，仍有视频权益，具体型号可用性以平台为准'
             : '豆包登录有效',
+      // 只有明确查到媒体权益才能解除历史媒体限制。登录成功或查询失败都不足以清除。
+      ...(videoAvailable && !session.auth.verification_required
+        ? { quota_task_kind: 'media' }
+        : {}),
       quota_windows: quota,
     }
   } catch (error) {
@@ -51,6 +56,8 @@ function doubaoVideoQuota(session) {
       'POST',
       10000
     )
+    if (info?.is_unlimited === true || info?.unlimited === true)
+      return { name: '视频次数（不限）', task_kind: 'video', unlimited: true }
     if (Number.isSafeInteger(info?.remain_count) && info.remain_count >= 0)
       return {
         name: '视频次数（未区分型号）',

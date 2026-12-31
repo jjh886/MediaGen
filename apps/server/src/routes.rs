@@ -442,7 +442,9 @@ pub async fn settings(state: web::Data<ServerState>) -> impl Responder {
     // 监听配置由启动环境决定，不能展示数据库中遗留的地址或端口。
     saved.api_address.clone_from(&state.api_bind.0);
     saved.api_port = state.api_bind.1;
-    HttpResponse::Ok().json(serde_json::json!({ "data": saved }))
+    let mut data = json!(saved);
+    data["video_account_pools"] = json!(crate::video_creation::capacity::summary(&state));
+    HttpResponse::Ok().json(json!({"data":data}))
 }
 
 pub async fn update_settings(

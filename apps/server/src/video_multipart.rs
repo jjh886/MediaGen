@@ -72,6 +72,11 @@ fn apply_text_field(request: &mut OpenAiVideoRequest, name: &str, value: &str) {
         "seconds" => request.seconds = Some(Value::String(value.to_string())),
         "size" => request.size = Some(value.to_string()),
         "quality" => request.quality = Some(value.to_string()),
+        "auto_retry" if matches!(value, "true" | "false") => {
+            request
+                .extra
+                .insert(name.into(), Value::Bool(value == "true"));
+        }
         "user" => request.user = Some(value.to_string()),
         "input_reference" if value.starts_with("file-") => {
             request.input_reference = Some(OpenAiImageRef {

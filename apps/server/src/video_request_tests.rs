@@ -168,3 +168,49 @@ fn manifest_can_override_openai_defaults_for_platform() {
     assert_eq!(request.seconds_text().unwrap(), "5");
     assert_eq!(request.size_text(), "1280x720");
 }
+
+#[test]
+fn short_edge_resolution_is_per_model_and_retry_flag_is_preserved() {
+    let manifest:PluginManifest=serde_json::from_value(json!({
+      "platform_id":"test","display_name":"test","video_capabilities":{"resolution_from_short_edge":true},
+      "models":[{"model_id":"full","display_name":"full","task_kind":"video","capabilities":{"parameter_values":{"resolution":["720p","1080p"]}}},
+      {"model_id":"fast","display_name":"fast","task_kind":"video","capabilities":{"parameter_values":{"resolution":["720p"]}}}]
+    })).unwrap();
+    let mut req: OpenAiVideoRequest = serde_json::from_value(
+        json!({"model":"full","prompt":"test","size":"1080x1920","auto_retry":false}),
+    )
+    .unwrap();
+    assert!(validate_video_capabilities(&manifest, &req).is_ok());
+    let input = req
+        .to_flow_request("test".into(), &manifest.models[0], vec![], vec![])
+        .unwrap();
+    assert_eq!(input.aspect_ratio, "9:16");
+    assert_eq!(input.extra["auto_retry"], false);
+    req.model = "fast".into();
+    assert!(validate_video_capabilities(&manifest, &req).is_err());
+    req.model = "full".into();
+    req.extra.insert("resolution".into(), json!("720p"));
+    assert!(validate_video_capabilities(&manifest, &req).is_err());
+    req.extra.insert("auto_retry".into(), json!("false"));
+    assert!(req.validate().is_err());
+}
+
+#[test]
+fn video_receipt_reports_an_upstream_size_mismatch_without_losing_the_clip() {
+    use crate::video_api_response::{
+        completed_video_metadata, new_video_task, openai_video, video_asset_url,
+    };
+    let manifest: PluginManifest =
+        serde_json::from_value(json!({"platform_id":"test","display_name":"test"})).unwrap();
+    let req: OpenAiVideoRequest =
+        serde_json::from_value(json!({"model":"full","prompt":"test","size":"1080x1920"})).unwrap();
+    let mut task = new_video_task("id", &manifest, "full", &req, "a", "owner");
+    let result = json!({"videos":[{"width":720,"height":1280,"video_url":"https://example.test/movie.mp4"}]});
+    task.result_data = Some(completed_video_metadata(&task, &req, &result).to_string());
+    task.status = "completed".into();
+    let info = openai_video(&task);
+    assert_eq!(info["size"], "720x1280");
+    assert_eq!(info["size_matches_request"], false);
+    assert_eq!(info["requested_size"], "1080x1920");
+    assert!(video_asset_url(&task, "video").is_some());
+}

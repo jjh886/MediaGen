@@ -1,7 +1,17 @@
 // 先按网页身份查找已登录的实例，只有全部核对完才能申请空闲实例。
 function main(ctx) {
   const pool = doubaoCliPool(ctx)
-  if (!pool) return { ready: true }
+  if (!pool) {
+    if (
+      ctx.profile_dir?.startsWith('/') &&
+      host.call('process.run', {
+        command: '/bin/test',
+        args: ['-S', doubaoCliSocket(0)],
+      }).ok
+    )
+      return { message: '豆包工作 CLI 服务尚未启用多账号授权，请检查服务器配置' }
+    return { ready: true }
+  }
   const user = ctx.request?.user_id
   if (typeof user !== 'string' || !/^\d{1,24}$/.test(user) || !ctx.request.session_id)
     return { message: '请先完成网页账号登录' }
@@ -53,8 +63,23 @@ function main(ctx) {
     return { message: messages[state.phase] || '豆包工作 CLI 暂不可用，请检查登录服务' }
   }
   if (account === pool.legacy) return response(0, check(0))
+  // 只探测创建过私有目录的实例。访问一个未使用的 socket 就会启动新进程。
+  // 先查完已有绑定，再从编号最小的空位开始申请，避免重复登录占用多个实例。
+  let used
+  if (pool.auto) {
+    const dirs = host.call('process.run', {
+      command: '/usr/bin/find',
+      args: ['/var/lib', '-maxdepth', '1', '-name', 'mg-doubao-[0-9]*', '-printf', '%f\\n'],
+    })
+    if (!dirs.ok) return { message: '无法核对已有的 CLI 实例，请检查服务状态' }
+    used = new Set(dirs.stdout.split('\n'))
+  }
   const free = []
   for (let i = 1; i <= pool.slots; i++) {
+    if (used && !used.has('mg-doubao-' + i)) {
+      free.push(i)
+      continue
+    }
     const state = check(i)
     if (state.phase === 'free') free.push(i)
     else if (state.phase !== 'occupied') return response(i, state)

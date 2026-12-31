@@ -31,9 +31,13 @@ function doubaoWorkOptions(ctx, selected) {
   const maxSeconds = selected.work === 'seedance-2-0-fast' ? 15 : 30
   if (!Number.isInteger(duration) || duration < 4 || duration > maxSeconds)
     throw new Error('invalid_input: 视频时长须为 4 到 ' + maxSeconds + ' 秒')
-  const resolution = ctx.generation_options?.resolution ?? '720p'
-  if (resolution !== '720p')
-    throw new Error('invalid_input: 豆包工作视频仅接受 720p，不自动调整清晰度')
+  const dims = ctx.size?.match(/^(\d+)x(\d+)$/)
+  const fromSize = dims && Math.min(Number(dims[1]), Number(dims[2])) + 'p'
+  const resolution = ctx.generation_options?.resolution ?? fromSize ?? '720p'
+  if ((ctx.size && !dims) || (fromSize && fromSize !== resolution))
+    throw new Error('invalid_input: 视频尺寸与分辨率不一致')
+  if (resolution !== '720p' && !(selected.work === 'seedance-2-6' && resolution === '1080p'))
+    throw new Error('invalid_input: 当前模型不支持所选分辨率，不自动降级')
   return { ...options, duration, resolution }
 }
 
@@ -207,6 +211,10 @@ function doubaoWorkWait(session, conversationId, selected, options, input) {
     const { user, replies } = doubaoWorkTurn(messages, localId)
     if (video && input?.cli && doubaoVideoUnchargedTask(replies)) {
       const saved = host.checkpoint()
+      if (input.ctx?.generation_options?.auto_retry === false)
+        throw new Error(
+          'work_video_uncharged: 豆包视频生成失败，本次未扣视频生成额度，已关闭自动重试'
+        )
       if (saved.cli_read_only)
         throw new Error(
           'work_video_uncharged: 豆包视频生成失败，本次未扣视频生成额度，只读核对未重发'
@@ -238,6 +246,7 @@ function doubaoWorkWait(session, conversationId, selected, options, input) {
     if (
       video &&
       !input?.cli &&
+      input?.ctx?.generation_options?.auto_retry !== false &&
       !pending &&
       doubaoVideoNoTool(messages, user, replies, options.model)
     ) {

@@ -82,6 +82,25 @@ pub(crate) fn resolve_media_flow_context<'a>(
             .store
             .account_with_required_runtime_proxy(account)
             .map_err(|message| (409, "proxy_unavailable", message))?
+    } else if expected_kind == TaskKind::Video
+        && crate::video_creation::capacity::limit(manifest).is_some()
+    {
+        crate::video_creation::capacity::select(
+            state,
+            manifest,
+            &model.model_id,
+            caller_key.unwrap_or_default(),
+            &[],
+            true,
+            None,
+        )
+        .ok_or_else(|| {
+            (
+                409,
+                "account_unavailable",
+                "没有可用的视频账号，请检查账号授权和额度".into(),
+            )
+        })?
     } else {
         let excluded = unavailable_model_accounts(state, manifest, &model.model_id);
         state
@@ -226,16 +245,30 @@ pub(crate) fn next_failover_context<'a>(
             current.manifest,
             &current.model.model_id,
         ));
-        let account = state.store.select_account(
-            &current.manifest.platform_id,
-            caller_key,
-            &excluded,
-            if current.model.task_kind == TaskKind::Video {
-                "video"
-            } else {
-                "image"
-            },
-        )?;
+        let account = if current.model.task_kind == TaskKind::Video
+            && crate::video_creation::capacity::limit(current.manifest).is_some()
+        {
+            crate::video_creation::capacity::select(
+                state,
+                current.manifest,
+                &current.model.model_id,
+                caller_key?,
+                &excluded,
+                false,
+                None,
+            )?
+        } else {
+            state.store.select_account(
+                &current.manifest.platform_id,
+                caller_key,
+                &excluded,
+                if current.model.task_kind == TaskKind::Video {
+                    "video"
+                } else {
+                    "image"
+                },
+            )?
+        };
         let account = state.store.account_with_required_runtime_proxy(account);
         if let Ok(account) = &account {
             state.store.set_task_account(&current.task_id, &account.id);

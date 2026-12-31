@@ -104,7 +104,7 @@ describe('对外接口文档', () => {
   })
 
   it('覆盖全部注册的对外路由，不包含管理接口', () => {
-    const source = ['main.rs', 'realtime_api.rs', 'generation_queue/api.rs']
+    const source = ['main.rs', 'openai_routes.rs', 'realtime_api.rs', 'generation_queue/api.rs']
       .map((file) => readFileSync(`../server/src/${file}`, 'utf8'))
       .join('\n')
     const normalize = (path: string) => path.split('?')[0].replace(/\{[^}]+\}/g, '{}')

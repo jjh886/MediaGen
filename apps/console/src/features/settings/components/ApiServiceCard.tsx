@@ -18,9 +18,20 @@ export function ApiServiceCard({
       <Field label="监听地址" hint="默认 0.0.0.0，通过 MEDIAGEN_HOST 环境变量配置，重启后生效。">
         <ReadOnlyValue>{s.api_address}</ReadOnlyValue>
       </Field>
+      {s.video_account_pools?.map((pool) => (
+        <Field
+          key={pool.name}
+          label={pool.name + ' · 视频并发'}
+          hint="根据可用账号自动调整，受账号配置和队列容量限制。"
+        >
+          <ReadOnlyValue>
+            {pool.capacity} 路（{pool.accounts} 个可用账号，每个最多 {pool.per_account} 路）
+          </ReadOnlyValue>
+        </Field>
+      ))}
       <Field
-        label="视频总并发"
-        hint="所有平台共享。每个账号仍按各自的并发设置派单，保存后对新任务生效。"
+        label={s.video_account_pools?.length ? '其他平台视频并发' : '视频总并发'}
+        hint="未启用账号自动并发的平台共享此上限，保存后对新任务生效。"
       >
         <NumInput
           value={s.video_task_concurrency}

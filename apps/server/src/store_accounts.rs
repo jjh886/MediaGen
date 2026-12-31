@@ -168,7 +168,7 @@ impl AppStore {
         selected
             .into_iter()
             .map(|task| {
-                let mut record = task.clone();
+                let mut record = task.dispatch_snapshot();
                 if leases.contains(&record.id) {
                     record.status = "processing".into();
                 }

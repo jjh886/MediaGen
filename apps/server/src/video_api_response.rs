@@ -106,7 +106,7 @@ pub(crate) fn openai_video(task: &TaskRecord) -> Value {
             "message": task.error_message.clone().unwrap_or_else(|| "视频生成失败".to_string()),
         })
     });
-    json!({
+    let mut response = json!({
         "id": task.id,
         "object": "video",
         "model": task.model_id,
@@ -121,7 +121,22 @@ pub(crate) fn openai_video(task: &TaskRecord) -> Value {
         "size": metadata.get("size").and_then(Value::as_str).unwrap_or("720x1280"),
         "quality": metadata.get("quality").and_then(Value::as_str).unwrap_or("standard"),
         "remixed_from_video_id": Value::Null,
-    })
+    });
+    if status == "completed" {
+        let video = &metadata["video"];
+        let actual = video["width"]
+            .as_u64()
+            .zip(video["height"].as_u64())
+            .filter(|(w, h)| *w > 0 && *h > 0)
+            .map(|(w, h)| format!("{w}x{h}"));
+        response["requested_size"] = response["size"].clone();
+        response["actual_size"] = json!(actual);
+        if let Some(size) = actual {
+            response["size_matches_request"] = json!(response["requested_size"] == size);
+            response["size"] = json!(size);
+        }
+    }
+    response
 }
 
 pub(crate) fn task_owned_by(task: &TaskRecord, owner_hash_value: &str) -> bool {

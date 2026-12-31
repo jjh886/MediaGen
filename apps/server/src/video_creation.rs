@@ -14,6 +14,9 @@ use crate::video_multipart::parse_video_request;
 use crate::video_request::{validate_video_capabilities, OpenAiVideoRequest};
 use crate::ServerState;
 
+#[path = "video_capacity.rs"]
+pub(crate) mod capacity;
+
 struct AuthorizedVideoRequest {
     task_id: String,
     upload_use: crate::upload_cleanup::UploadUse,
@@ -191,6 +194,26 @@ fn spawn_video_submission(state: web::Data<ServerState>, submission: VideoSubmis
     } = submission;
     actix_web::rt::spawn(async move {
         let _upload_use = upload_use;
+        let Some(task) = state.store.read_tasks(|ts| {
+            ts.iter()
+                .find(|t| t.id == task_id)
+                .map(crate::store::TaskRecord::dispatch_snapshot)
+        }) else {
+            return;
+        };
+        if state
+            .plugin_loader
+            .get_plugin(&task.platform)
+            .and_then(capacity::limit)
+            .is_some()
+        {
+            // 保留总队列名额；执行并发由账号独立控制。
+            let _reservation = reservation;
+            if let Some(account) = capacity::admit(&state, &task, &caller_key).await {
+                run_recoverable_video(&state, body, caller_key, task_id, account).await;
+            }
+            return;
+        }
         let _permit = reservation.activate_with_concurrency(concurrency).await;
         state.store.start_task(&task_id);
         run_recoverable_video(&state, body, caller_key, task_id, first_account_id).await;
@@ -207,7 +230,7 @@ async fn run_recoverable_video(
     body: OpenAiVideoRequest,
     key: String,
     id: String,
-    account: String,
+    mut account: String,
 ) {
     loop {
         match run_video_task(
@@ -231,9 +254,14 @@ async fn run_recoverable_video(
                     .store
                     .add_task_event(&id, "info", "等待恢复原视频任务".into());
                 tokio::time::sleep(std::time::Duration::from_secs(30)).await;
-                if !is_processing(state, &id) {
+                let Some(bound) = state.store.read_tasks(|ts| {
+                    ts.iter()
+                        .find(|t| t.id == id && t.status == "processing")
+                        .and_then(|t| t.account_id.clone())
+                }) else {
                     break;
-                }
+                };
+                account = bound;
             }
             Err((_, code, message)) => {
                 state
@@ -261,13 +289,13 @@ fn saved_video(
     let ciphertext = metadata["_recovery_ciphertext"]
         .as_str()
         .ok_or("视频未保存恢复请求")?;
-    let value: Value = serde_json::from_str(&state.credential_cipher.decrypt(ciphertext)?)
+    let mut value: Value = serde_json::from_str(&state.credential_cipher.decrypt(ciphertext)?)
         .map_err(|_| "视频恢复请求无效")?;
     let key = value["caller_key"]
         .as_str()
         .ok_or("视频恢复缺少调用方")?
         .to_owned();
-    if !crate::video_api_response::task_owned_by(task, &hash_secret(&key)) {
+    if key.is_empty() || metadata["_owner_hash"] != hash_secret(&key) {
         return Err("视频恢复记录归属不符".into());
     }
     let account = state
@@ -276,15 +304,25 @@ fn saved_video(
         .filter(|account| account.platform == task.platform)
         .ok_or("视频原账号不存在")?;
     let body: OpenAiVideoRequest =
-        serde_json::from_value(value["request"].clone()).map_err(|_| "视频恢复参数无效")?;
+        serde_json::from_value(value["request"].take()).map_err(|_| "视频恢复参数无效")?;
     body.validate().map_err(|(_, _, message)| message)?;
     Ok((body, key, account.id))
 }
 
 pub(crate) fn recover_pending(state: web::Data<ServerState>) {
-    for task in state.store.list_tasks(None).into_iter().filter(|task| {
-        task.task_kind == "video" && matches!(task.status.as_str(), "queued" | "processing")
-    }) {
+    for pool in capacity::summary(&state) {
+        println!("[mediagen-server] video capacity {pool}");
+    }
+    let mut tasks = state.store.read_tasks(|ts| {
+        ts.iter()
+            .filter(|t| {
+                t.task_kind == "video" && matches!(t.status.as_str(), "processing" | "queued")
+            })
+            .map(crate::store::TaskRecord::dispatch_snapshot)
+            .collect::<Vec<_>>()
+    });
+    tasks.sort_by_key(|t| (t.status != "processing", t.created_at.clone()));
+    for task in tasks {
         spawn_saved_video(state.clone(), task);
     }
     // 旧版本可能只恢复了账号，仍有同账号的视频停在待验证状态。
@@ -315,10 +353,29 @@ fn spawn_saved_video(state: web::Data<ServerState>, task: crate::store::TaskReco
     actix_web::rt::spawn(async move {
         // 同一账号可能打开了多个接管窗口，恢复前关闭原任务遗留的窗口。
         crate::routes::cancel_task_browser_sessions(&state, &task.id).await;
-        let (body, key, account) = match saved_video(&state, &task) {
-            Ok(value) => value,
-            Err(message) => {
+        // 历史素材可能很大，分批解密，避免拖住正在回读结果的任务和 CLI 心跳。
+        static DECODE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+        let Ok(permit) = DECODE.acquire().await else {
+            return;
+        };
+        let source = state.clone();
+        let id = task.id.clone();
+        let decoded = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            let saved = source.store.task_by_id(&id).ok_or("视频恢复任务不存在")?;
+            saved_video(&source, &saved)
+        })
+        .await;
+        let (body, key, account) = match decoded {
+            Ok(Ok(value)) => value,
+            Ok(Err(message)) => {
                 state.store.fail_task(&task.id, message);
+                return;
+            }
+            Err(_) => {
+                state
+                    .store
+                    .fail_task(&task.id, "视频恢复请求读取失败".into());
                 return;
             }
         };
@@ -333,6 +390,18 @@ fn spawn_saved_video(state: web::Data<ServerState>, task: crate::store::TaskReco
                 .video_task_queue
                 .reserve_with_limit(settings.video_task_queue_limit, "视频")
             {
+                if state
+                    .plugin_loader
+                    .get_plugin(&task.platform)
+                    .and_then(capacity::limit)
+                    .is_some()
+                {
+                    let _reservation = reservation;
+                    if let Some(bound) = capacity::admit(&state, &task, &key).await {
+                        run_recoverable_video(&state, body, key, task.id, bound).await;
+                    }
+                    return;
+                }
                 let _permit = reservation
                     .activate_with_concurrency(settings.video_task_concurrency)
                     .await;

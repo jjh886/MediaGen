@@ -125,6 +125,23 @@ impl AppStore {
         })
     }
 
+    pub(crate) fn dispatch_video(&self, id: &str, account_id: &str) -> bool {
+        let mut tasks = self.tasks.lock().unwrap_or_else(|err| err.into_inner());
+        let Some(task) = tasks
+            .iter_mut()
+            .find(|t| t.id == id && t.task_kind == "video" && t.status == "queued")
+        else {
+            return false;
+        };
+        task.account_id = Some(account_id.to_owned());
+        task.status = "processing".into();
+        task.error_message = None;
+        task.completed_at = None;
+        drop(tasks);
+        self.save(Save::Tasks(vec![id.into()]));
+        true
+    }
+
     pub fn start_task(&self, id: &str) -> Option<TaskRecord> {
         self.update_task(id, |task| {
             if task.status == "cancelled" {
@@ -138,7 +155,17 @@ impl AppStore {
 
     pub fn fail_task(&self, id: &str, message: String) -> Option<TaskRecord> {
         self.update_task(id, |task| {
-            if task.status == "cancelled" {
+            // 视频插件可能已写入带恢复时间的明确拒绝。外层轮询的通用错误不能覆盖它，
+            // 也不能把迟到的失败写回已经完成或取消的任务。
+            if task.status == "cancelled"
+                || (task.task_kind == "video"
+                    && (task.status == "completed"
+                        || (task.status == "failed"
+                            && task.error_message.as_deref().is_some_and(|m| {
+                                m.contains("insufficient_quota")
+                                    || m.contains("account_permission_denied")
+                            }))))
+            {
                 return;
             }
             task.status = "failed".to_string();

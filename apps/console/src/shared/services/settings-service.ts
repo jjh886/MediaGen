@@ -7,6 +7,7 @@ export interface AppSettings {
   image_task_concurrency: number
   image_task_queue_limit: number
   video_task_concurrency: number
+  video_account_pools?: { name: string; accounts: number; per_account: number; capacity: number }[]
   video_task_queue_limit: number
   check_interval_minutes: number
   cooldown_default_seconds: number
@@ -74,7 +75,10 @@ export async function getAllSettings(): Promise<AppSettings> {
   const keys = Object.keys(DEFAULT_SETTINGS) as (keyof AppSettings)[]
   const serverSettings = await getServerSettings()
   const entries = keys.map((k) => [k, deserializeValue(k, serverSettings[k])] as const)
-  return Object.fromEntries(entries) as unknown as AppSettings
+  const settings = Object.fromEntries(entries) as unknown as AppSettings
+  if (Array.isArray(serverSettings.video_account_pools))
+    settings.video_account_pools = serverSettings.video_account_pools
+  return settings
 }
 
 export async function getCacheSize(): Promise<string> {

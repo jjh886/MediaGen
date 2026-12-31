@@ -113,6 +113,13 @@ impl OpenAiVideoRequest {
 
     pub fn validate(&self) -> Result<(), ApiError> {
         self.validate_references()?;
+        if self
+            .extra
+            .get("auto_retry")
+            .is_some_and(|v| !v.is_boolean())
+        {
+            return request_error("auto_retry 必须为布尔值");
+        }
         if self.extra.contains_key("ref_video_locals")
             || self.extra.contains_key("ref_audio_locals")
         {
@@ -154,7 +161,13 @@ impl OpenAiVideoRequest {
             .as_deref()
             .is_none_or(|value| value.trim().is_empty())
         {
-            if let Some(size) = capabilities.get("default_size").and_then(Value::as_str) {
+            let size = self
+                .extra
+                .get("resolution")
+                .and_then(Value::as_str)
+                .and_then(|r| capabilities["default_sizes_by_resolution"].get(r))
+                .or_else(|| capabilities.get("default_size"));
+            if let Some(size) = size.and_then(Value::as_str) {
                 self.size = Some(size.to_string());
             }
         }
@@ -269,13 +282,34 @@ pub(crate) fn validate_video_capabilities(
     {
         return request_error("当前插件不支持视频生成");
     }
-    let model = manifest.models.iter().find(|m| m.model_id == request.model);
+    let model = manifest
+        .models
+        .iter()
+        .find(|m| m.model_id == request.model || m.aliases.contains(&request.model));
     let caps = model
         .and_then(|m| m.extra.get("capabilities"))
         .unwrap_or(&Value::Null);
     let modalities = caps["input_modalities"]
         .as_array()
         .or_else(|| caps["input_types"].as_array());
+    if capabilities["resolution_from_short_edge"] == true {
+        let (w, h) = request
+            .size_dimensions()
+            .ok_or_else(|| invalid_request("视频尺寸无效"))?;
+        let resolution = format!("{}p", w.min(h));
+        if request
+            .extra
+            .get("resolution")
+            .is_some_and(|v| v.as_str() != Some(&resolution))
+        {
+            return request_error("size 与 resolution 不一致");
+        }
+        validate_declared_choice(
+            caps["parameter_values"].get("resolution"),
+            &resolution,
+            "视频分辨率",
+        )?;
+    }
     let limit = |key: &str| {
         caps["attachment_limits"][key]
             .as_u64()
