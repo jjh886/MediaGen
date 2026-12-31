@@ -147,3 +147,51 @@ async fn unavailable_bound_proxy_skips_login_without_network_fallback() {
         .summary
         .contains("代理不可用"));
 }
+
+#[actix_web::test]
+async fn refresh_only_releases_waiting_video_after_confirming_original_identity() {
+    let root = tempfile::tempdir().unwrap();
+    let state = server_state(root.path().into(), PluginLoader::empty());
+    let mut account = account_record("original", "test", "Original", "");
+    account.policy.user_id = "user-a".into();
+    account.login_state = "verification_required".into();
+    state.store.insert_account(account);
+    state.store.insert_task(serde_json::from_value(serde_json::json!({
+        "id":"waiting", "platform":"test", "task_kind":"video", "model_id":"test",
+        "prompt":"test", "account_id":"original", "status":"verification_required", "created_at":"2026-01-01T00:00:00Z"
+    })).unwrap());
+    let refresh = |user_id: &str| {
+        super::apply_refresh_outcome(
+            &state,
+            "original",
+            crate::account_login_check::AccountLoginCheckOutcome::Available(
+                crate::account_login::AccountLoginProfile {
+                    user_id: user_id.into(),
+                    ..Default::default()
+                },
+            ),
+            &mut super::AccountRefreshSummary::default(),
+        );
+    };
+    refresh("user-b");
+    assert!(state.store.has_waiting_video("original"));
+    refresh("user-a");
+    assert_eq!(state.store.task_by_id("waiting").unwrap().status, "queued");
+    // 旧记录没有恢复请求时应明确结束，不能拼凑参数重新生成。
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while state.store.task_by_id("waiting").unwrap().status != "failed" {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        state
+            .store
+            .task_by_id("waiting")
+            .unwrap()
+            .error_message
+            .as_deref(),
+        Some("视频未保存恢复请求")
+    );
+}

@@ -185,15 +185,97 @@ fn needs_history(state: &ServerState, id: &str) -> bool {
         })
 }
 
+const DAY: i64 = 24 * 60 * 60;
+
+struct Retention {
+    cutoff: i64,
+    history: bool,
+    recovering: HashSet<String>,
+}
+
+impl Retention {
+    fn expired(&self, state: &ServerState, id: &str) -> bool {
+        if self.recovering.contains(id) {
+            return false;
+        }
+        if state
+            .store
+            .generation_jobs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .any(|j| {
+                j.task_id == id
+                    && !matches!(
+                        j.state,
+                        GenerationJobState::Completed
+                            | GenerationJobState::Failed
+                            | GenerationJobState::Cancelled
+                    )
+            })
+        {
+            return false;
+        }
+        state.store.read_tasks(|tasks| {
+            let Some(t) = tasks.iter().find(|t| t.id == id) else {
+                return true;
+            };
+            matches!(t.status.as_str(), "completed" | "failed" | "cancelled")
+                && t.completed_at
+                    .as_deref()
+                    .and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok())
+                    .is_some_and(|t| t.timestamp() <= self.cutoff)
+        })
+    }
+
+    fn can_remove_upload(&self, state: &ServerState, record: &file_api::FileRecord) -> bool {
+        let old = record.created_at > 0 && record.created_at <= self.cutoff;
+        if record.used_by.is_empty() {
+            return old;
+        }
+        record.used_by.iter().all(|id| {
+            if busy(&state.file_root, id) || self.recovering.contains(id) {
+                return false;
+            }
+            if state.store.read_tasks(|tasks| {
+                tasks
+                    .iter()
+                    .any(|t| t.id == *id && t.status == "verification_required")
+            }) {
+                return false;
+            }
+            let expired = old && self.expired(state, id);
+            if expired && self.history {
+                return true;
+            }
+            (expired || terminal(state, id)) && !needs_history(state, id)
+        })
+    }
+}
+
 pub(crate) async fn sweep(state: &ServerState) -> std::io::Result<()> {
     if let Err(message) = crate::request_receipts::expire(state).await {
-        tracing::warn!(%message, "请求回执清理失败");
+        tracing::warn!(%message,"请求回执清理失败");
     }
-    let mut entries = match tokio::fs::read_dir(&state.file_root).await {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(e),
+    let policy = Retention {
+        cutoff: chrono::Utc::now().timestamp() - DAY,
+        history: false,
+        recovering: crate::request_receipts::recovering_tasks(state).await?,
     };
+    sweep_with(state, &policy).await
+}
+
+async fn sweep_with(state: &ServerState, policy: &Retention) -> std::io::Result<()> {
+    if state
+        .store
+        .write_failed
+        .load(std::sync::atomic::Ordering::Acquire)
+    {
+        return Err(std::io::Error::other("存储异常，暂停附件清理"));
+    }
+    let mut entries = tokio::fs::read_dir(&state.file_root).await?;
+    let mut count = 0;
+    let mut bytes = 0u64;
     while let Some(entry) = entries.next_entry().await? {
         let path = entry.path();
         if path.extension().and_then(|v| v.to_str()) != Some("json")
@@ -202,81 +284,95 @@ pub(crate) async fn sweep(state: &ServerState) -> std::io::Result<()> {
             continue;
         }
         let _lock = FILES.lock().await;
-        let mut record = match file_api::read_record_path(&path).await {
-            Ok(record) if file_api::metadata_path(&state.file_root, &record.id) == path => record,
+        let record = match file_api::read_record_path(&path).await {
+            Ok(record)
+                if file_api::validate_file_id(&record.id).is_ok()
+                    && file_api::metadata_path(&state.file_root, &record.id) == path =>
+            {
+                record
+            }
             _ => continue,
         };
-        let previous_count = record.used_by.len();
-        record
-            .used_by
-            .retain(|id| busy(&state.file_root, id) || state.store.task_by_id(id).is_some());
-        if previous_count != record.used_by.len() {
-            file_api::write_record(&state.file_root, &record)
-                .await
-                .map_err(std::io::Error::other)?;
-        }
-        if record.used_by.is_empty()
-            || record.used_by.iter().any(|id| {
-                busy(&state.file_root, id) || !terminal(state, id) || needs_history(state, id)
-            })
-        {
+        if !policy.can_remove_upload(state, &record) {
             continue;
         }
         remove_file(&file_api::content_path(&state.file_root, &record.id)).await?;
         remove_file(&path).await?;
-        eprintln!(
-            "{}",
-            serde_json::json!({"event":"upload_cleaned","file_id":record.id,"bytes":record.bytes})
-        );
+        bytes = bytes.saturating_add(record.bytes);
+        count += 1;
     }
-    let tasks = state
-        .store
-        .tasks
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .map(|task| {
-            (
-                crate::access_control::hash_secret(&task.id),
-                task.id.clone(),
-            )
-        })
-        .collect::<HashMap<_, _>>();
-    let profiles = state
+    if count > 0 {
+        eprintln!("[mediagen-server] 已清理 {count} 个上传文件，共 {bytes} 字节");
+    }
+    sweep_workspaces(state, policy).await
+}
+
+async fn directory(path: &std::path::Path) -> std::io::Result<Option<tokio::fs::ReadDir>> {
+    match tokio::fs::symlink_metadata(path).await {
+        Ok(metadata) if metadata.is_dir() => tokio::fs::read_dir(path).await.map(Some),
+        Ok(_) => Ok(None),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+async fn sweep_workspaces(state: &ServerState, policy: &Retention) -> std::io::Result<()> {
+    let mut profiles: HashSet<PathBuf> = state
         .store
         .list_accounts(None)
         .into_iter()
-        .map(|account| account.profile_dir)
-        .collect::<HashSet<_>>();
-    for profile in profiles {
-        if profile.is_empty() {
+        .filter(|a| !a.profile_dir.is_empty())
+        .map(|a| PathBuf::from(a.profile_dir))
+        .collect();
+    // 已移除账号的任务副本也在浏览器根目录下，绝不删除资料目录本身。
+    if let Some(mut dirs) = directory(state.browser_gateway.profile_root()).await? {
+        while let Some(d) = dirs.next_entry().await? {
+            if d.file_type().await?.is_dir() {
+                profiles.insert(d.path());
+            }
+        }
+    }
+    let mut tasks = None;
+    for root in profiles {
+        if tokio::fs::symlink_metadata(&root)
+            .await
+            .is_ok_and(|m| m.is_symlink())
+        {
             continue;
         }
-        let root = PathBuf::from(&profile);
-        let mut entries = match tokio::fs::read_dir(root.join("workspaces")).await {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(e),
+        let Some(mut entries) = directory(&root.join("workspaces")).await? else {
+            continue;
         };
         while let Some(entry) = entries.next_entry().await? {
+            if !entry.file_type().await?.is_dir() {
+                continue;
+            }
             let name = entry.file_name();
-            let Some(task) = name.to_str().and_then(|name| tasks.get(name)) else {
+            let Some(hash) = name
+                .to_str()
+                .filter(|s| s.len() == 64 && s.bytes().all(|v| v.is_ascii_hexdigit()))
+            else {
                 continue;
             };
+            let map = tasks.get_or_insert_with(|| {
+                state.store.read_tasks(|list| {
+                    list.iter()
+                        .map(|t| (crate::access_control::hash_secret(&t.id), t.id.clone()))
+                        .collect::<HashMap<_, _>>()
+                })
+            });
+            let Some(task) = map.get(hash) else { continue };
             let _lock = FILES.lock().await;
             if busy(&state.file_root, task)
                 || busy(&root, task)
-                || !terminal(state, task)
-                || !entry.file_type().await?.is_dir()
+                || policy.recovering.contains(task)
+                || (!terminal(state, task) && !policy.expired(state, task))
             {
                 continue;
             }
             match tokio::fs::remove_dir_all(entry.path()).await {
-                Ok(()) => eprintln!(
-                    "{}",
-                    serde_json::json!({"event":"upload_workspace_cleaned","task_id":task})
-                ),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Ok(()) => (),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
                 Err(e) => return Err(e),
             }
         }

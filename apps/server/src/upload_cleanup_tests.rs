@@ -189,3 +189,118 @@ async fn queued_upload_is_registered_before_dispatch_and_freed_after_cancellatio
     sweep(&state).await.unwrap();
     assert!(!file_api::content_path(&state.file_root, &id).exists());
 }
+
+async fn old_upload(state: &ServerState, ids: &[&str]) -> String {
+    let id = upload(state).await;
+    let path = file_api::metadata_path(&state.file_root, &id);
+    let mut record = file_api::read_record_path(&path).await.unwrap();
+    record.created_at = chrono::Utc::now().timestamp() - 10 * DAY;
+    record.used_by = ids.iter().map(|v| v.to_string()).collect();
+    file_api::write_record(&state.file_root, &record)
+        .await
+        .unwrap();
+    id
+}
+
+#[actix_web::test]
+async fn expires_only_idle_uploads_and_preserves_shared_references_and_recovery() {
+    let state = crate::protocol_api_tests::state();
+    for key in ["done", "queued", "verify", "retry", "active"] {
+        task(&state, key);
+    }
+    state
+        .store
+        .complete_task("done", json!({"response":{"id":"old"}}));
+    state
+        .store
+        .require_task_verification("verify", "pending".into());
+    state
+        .store
+        .fail_task("retry", "temporary_unavailable: timeout".into());
+    state.store.cancel_task("active");
+    state.store.tasks.lock().unwrap().iter_mut().for_each(|t| {
+        if t.id == "queued" {
+            t.status = "queued".into()
+        }
+        t.completed_at = Some((chrono::Utc::now() - chrono::Duration::days(9)).to_rfc3339());
+    });
+    let unused = old_upload(&state, &[]).await;
+    let saved = old_upload(&state, &["done"]).await;
+    let shared = old_upload(&state, &["done", "queued"]).await;
+    let verify = old_upload(&state, &["verify"]).await;
+    let retry = old_upload(&state, &["retry"]).await;
+    let in_flight = old_upload(&state, &["active"]).await;
+    let active = active(&state.file_root, "active");
+    let mut policy = Retention {
+        cutoff: chrono::Utc::now().timestamp() - DAY,
+        history: false,
+        recovering: HashSet::from(["retry".into()]),
+    };
+    sweep_with(&state, &policy).await.unwrap();
+    let exists = |id: &str| file_api::content_path(&state.file_root, id).exists();
+    assert!(!exists(&unused));
+    for file in [&saved, &shared, &verify, &retry, &in_flight] {
+        assert!(exists(file));
+    }
+    drop(active);
+    policy.recovering.clear();
+    policy.history = true;
+    sweep_with(&state, &policy).await.unwrap();
+    assert!(exists(&shared) && exists(&verify));
+    for file in [&saved, &retry, &in_flight] {
+        assert!(!exists(file));
+    }
+    assert!(state
+        .store
+        .task_by_id("done")
+        .unwrap()
+        .result_data
+        .is_some());
+}
+
+#[actix_web::test]
+async fn cleans_detached_profile_workspaces_without_deleting_credentials_or_current_jobs() {
+    let state = crate::protocol_api_tests::state();
+    let profile = state.browser_gateway.profile_root().join("old-account");
+    let root = profile.to_str().unwrap();
+    let old = crate::server_plugin_host::recovery_workspace(root, "old").unwrap();
+    let current = crate::server_plugin_host::recovery_workspace(root, "current").unwrap();
+    let login = profile.join("login");
+    tokio::fs::write(&login, b"keep").await.unwrap();
+    task(&state, "old");
+    task(&state, "current");
+    state
+        .store
+        .fail_task("old", "temporary_unavailable: timeout".into());
+    let policy = Retention {
+        cutoff: chrono::Utc::now().timestamp() + 1,
+        history: false,
+        recovering: HashSet::new(),
+    };
+    let guard = workspace_use(root, "old").await;
+    sweep_workspaces(&state, &policy).await.unwrap();
+    assert!(old.exists());
+    drop(guard);
+    sweep_workspaces(&state, &policy).await.unwrap();
+    assert!(!old.exists() && current.exists() && login.exists());
+}
+
+#[actix_web::test]
+async fn recovery_receipt_prevents_deleting_a_completed_upload() {
+    let state = crate::protocol_api_tests::state();
+    task(&state, "recover");
+    let id = old_upload(&state, &["recover"]).await;
+    state
+        .store
+        .complete_task("recover", json!({"status":"completed"}));
+    crate::request_receipts::reserve(&state, "key-a", "request", "recover", Some(json!({})))
+        .await
+        .unwrap();
+    sweep(&state).await.unwrap();
+    assert!(file_api::content_path(&state.file_root, &id).exists());
+    crate::request_receipts::finish(&state, "recover", "completed", None)
+        .await
+        .unwrap();
+    sweep(&state).await.unwrap();
+    assert!(!file_api::content_path(&state.file_root, &id).exists());
+}

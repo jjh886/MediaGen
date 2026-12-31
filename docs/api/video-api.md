@@ -138,7 +138,9 @@ curl "$BASE_URL/v1/videos" \
 | POST   | `/v1/videos/{video_id}/cancel`  | 取消未结束任务（MediaGen 扩展）；已结束返回 409                                             |
 | DELETE | `/v1/videos/{video_id}`         | 删除已结束任务；执行中需先取消                                                              |
 
-状态为 `queued`、`in_progress`、`completed` 或 `failed`。取消也映射为 `failed`，错误码为 `video_cancelled`。创建成功仅表示任务被接受，平台权限、验证或生成失败可能在后续任务的 `error` 中返回。
+状态为 `queued`、`in_progress`、`completed` 或 `failed`。取消也映射为 `failed`，错误码为 `video_cancelled`。创建成功仅表示任务被接受，平台权限或生成失败可能在后续任务的 `error` 中返回。
+
+控制台显示“需要接管”时，视频接口保持 `in_progress`。完成验证后，同一账号下等待验证的视频会按原任务 ID 自动继续。请继续查询原 ID，避免重复提交。
 
 ```sh
 export VIDEO_ID="创建返回的 video_id"

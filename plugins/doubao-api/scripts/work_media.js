@@ -151,8 +151,17 @@ function doubaoWorkCreations(replies, selected, count) {
       )
     if (/订阅专属|未开通.{0,12}权益|订阅权益.{0,10}不足|无权使用|需要升级/.test(text))
       throw new Error('work_permission_denied: 豆包工作提示当前订阅未开放所选功能')
+    const tools = doubaoWorkMetadata(message.ext?.ai_creation_tool_list)
     if (
-      doubaoWorkMetadata(message.ext?.ai_creation_tool_list)?.some?.((t) => t.failure_reason) ||
+      selected.kind === 'video' &&
+      tools?.some?.(
+        (t) =>
+          t.tool_name === 'video_generation' && t.status === 5 && t.failure_reason === 'tool_failed'
+      )
+    )
+      throw new Error('work_media_incomplete: 豆包视频工具执行失败，未取得可安全重试的完整回执')
+    if (
+      tools?.some?.((t) => t.failure_reason) ||
       /不支持|无法生成|生成失败|未生成|请确认|是否生成|等待确认/.test(text)
     )
       throw new Error('work_media_incomplete: 豆包工作未生成指定媒体，请查看原工作会话')
@@ -182,12 +191,13 @@ function doubaoWorkWait(session, conversationId, selected, options, input) {
     let messages
     try {
       messages = input?.cli
-        ? doubaoCliHistory(session, conversationId)
+        ? doubaoCliHistory(session, conversationId, true)
         : doubaoHistory(session, conversationId)
     } catch (error) {
       if (
         !video ||
-        !/unexpected EOF|connection reset|timed? ?out|HTTP 50[234]/i.test(error?.message)
+        (!/unexpected EOF|connection reset|timed? ?out|HTTP 50[234]/i.test(error?.message) &&
+          !(input?.cli && /temporary_unavailable: 豆包会话回读失败/.test(error?.message)))
       )
         throw error
       // 只重读原会话，不重传素材或重新创建任务。
@@ -197,6 +207,10 @@ function doubaoWorkWait(session, conversationId, selected, options, input) {
     const { user, replies } = doubaoWorkTurn(messages, localId)
     if (video && input?.cli && doubaoVideoUnchargedTask(replies)) {
       const saved = host.checkpoint()
+      if (saved.cli_read_only)
+        throw new Error(
+          'work_video_uncharged: 豆包视频生成失败，本次未扣视频生成额度，只读核对未重发'
+        )
       const previous = saved.cli_retry_ids?.length || 0
       const retries = saved.cli_retries ?? previous
       if (retries >= 3)
@@ -249,6 +263,13 @@ function doubaoWorkWait(session, conversationId, selected, options, input) {
       selected.kind === 'video' &&
       doubaoVideoReadQuestions(session, conversationId, replies, options)
     if (!pending && !waiting && replies.some((m) => m.ext?.is_finish === '1')) {
+      if (
+        input?.cli &&
+        replies.some((m) => m.content_block?.some((b) => b.content?.interaction_ask_block))
+      )
+        throw new Error(
+          'generation_requires_confirmation: 豆包需要核对视频参数或素材，请查看原工作会话，未重复提交'
+        )
       finishedAt ??= Date.now()
       if (Date.now() - finishedAt > 60000 && !replies.some((m) => m.ext?.ai_creation_tool_list)) {
         if (video)
@@ -259,6 +280,8 @@ function doubaoWorkWait(session, conversationId, selected, options, input) {
     host.sleep(5000)
     doubaoHeartbeatTick(session)
   }
+  if (input?.cli)
+    throw new Error('PROVIDER_SUBMISSION_UNKNOWN: 等待视频回执超时，请恢复原工作会话，勿重复生成')
   if (pending)
     throw new Error('work_media_incomplete: 豆包尚未返回视频文件，请核对原工作会话，不要重复生成')
   throw new Error('work_media_incomplete: 未取得可核实的成品，请恢复原工作会话')
@@ -284,19 +307,11 @@ function doubaoWorkGenerate(ctx, selected, prompt) {
   if (
     selected.kind === 'video' &&
     typeof doubaoCliEnabled === 'function' &&
-    (saved.cli_job || (!conversationId && !saved.phase && doubaoCliEnabled(ctx, session)))
+    (saved.cli_job || (!conversationId && !saved.phase)) &&
+    doubaoCliEnabled(ctx, session, saved)
   ) {
     input.cli = true
-    if (!conversationId || saved.cli_confirming)
-      conversationId = doubaoCliSubmit(
-        ctx,
-        session,
-        prompt,
-        options,
-        saved.cli_confirming ? doubaoCliAnswer(options) : undefined
-      )
-  }
-  if (!conversationId) {
+  } else if (!conversationId) {
     const references = doubaoUploadReferences(ctx, session, selected)
     input.references = references
     const payload = doubaoWorkPayload(prompt, selected, options, references)
@@ -322,7 +337,9 @@ function doubaoWorkGenerate(ctx, selected, prompt) {
         throw error
     }
   }
-  const items = doubaoWorkWait(session, conversationId, selected, options, input)
+  const items = input.cli
+    ? doubaoCliGenerate(session, input, options, saved)
+    : doubaoWorkWait(session, conversationId, selected, options, input)
   conversationId = host.checkpoint().conversation_id || conversationId
   const result = {
     success: true,

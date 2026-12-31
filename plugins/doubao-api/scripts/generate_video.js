@@ -5,7 +5,11 @@ function main(ctx) {
   try {
     return doubaoWorkGenerate(ctx, selected, prompt)
   } catch (error) {
-    if (/^work_(?:video_uncharged|media_incomplete):/.test(error.message))
+    if (
+      /^(?:work_video_uncharged|work_media_incomplete|generation_requires_confirmation|PROVIDER_SUBMISSION_UNKNOWN):/.test(
+        error.message
+      )
+    )
       return { status: 'error', message: error.message }
     throw error
   }

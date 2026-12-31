@@ -1,0 +1,11 @@
+[Unit]
+Description=MediaGen Doubao Work local job socket
+
+[Socket]
+ListenStream=/run/mediagen-doubao-%i.sock
+SocketGroup=mediagen
+SocketMode=0660
+RemoveOnStop=true
+
+[Install]
+WantedBy=sockets.target

@@ -72,17 +72,15 @@ pub(super) fn runnable(state: &crate::ServerState, job: &GenerationJobRecord) ->
     if task.status == "verification_required" {
         return false;
     }
-    if state
-        .store
-        .list_tasks(Some(&task.platform))
-        .iter()
-        .any(|waiting| {
-            waiting.id != task.id
+    if state.store.read_tasks(|tasks| {
+        tasks.iter().any(|waiting| {
+            waiting.platform == task.platform
+                && waiting.id != task.id
                 && waiting.status == "queued"
                 && waiting.task_kind == task.task_kind
                 && state.store.generation_job(&waiting.id, None).is_none()
         })
-    {
+    }) {
         return false;
     }
     let Some(manifest) = state.plugin_loader.get_plugin(&task.platform) else {

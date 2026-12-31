@@ -383,3 +383,48 @@ async fn existing_owned_file_without_optional_metadata_is_still_reusable() {
         .await
         .is_err());
 }
+
+#[test]
+fn disk_guard_leaves_space_for_existing_jobs_and_database() {
+    let gib = 1024 * 1024 * 1024u64;
+    assert!(super::fits_disk(100 * gib, 3 * gib, gib));
+    assert!(!super::fits_disk(100 * gib, 3 * gib, gib + 1));
+    assert!(super::fits_disk(10 * gib, gib, gib / 2));
+    assert!(!super::fits_disk(10 * gib, 1, u64::MAX));
+}
+
+#[cfg(unix)]
+#[actix_web::test]
+async fn duplicate_uploads_share_only_immutable_same_owner_bytes_and_delete_independently() {
+    use std::os::unix::fs::MetadataExt;
+    let state = test_state("shared-content");
+    let root = state.file_root.clone();
+    state.store.update_settings(SettingsUpdate {
+        api_keys: Some("file-key=default\nother-key=second".into()),
+        ..Default::default()
+    });
+    let app = crate::init_admin_test_app!(state);
+    let first = call_json(&app, upload_request!()).await;
+    let second = call_json(&app, upload_request!()).await;
+    let other = call_json(&app, upload_request_with_key!("other-key")).await;
+    let inode = |v: &serde_json::Value| {
+        std::fs::metadata(super::content_path(&root, v["id"].as_str().unwrap()))
+            .unwrap()
+            .ino()
+    };
+    assert_ne!(first["id"], second["id"]);
+    assert_eq!(inode(&first), inode(&second));
+    assert_ne!(inode(&first), inode(&other));
+    let id = second["id"].as_str().unwrap();
+    assert!(
+        call_response(&app, auth_delete!(&format!("/v1/files/{id}")))
+            .await
+            .status()
+            .is_success()
+    );
+    let keep = first["id"].as_str().unwrap();
+    let response = call_response(&app, auth_get!(&format!("/v1/files/{keep}/content"))).await;
+    assert_eq!(actix_test::read_body(response).await.as_ref(), b"hello");
+    let reloaded = call_json(&app, upload_request!()).await;
+    assert!(inode(&reloaded) > 0);
+}

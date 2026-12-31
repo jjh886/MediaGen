@@ -86,7 +86,16 @@ pub(crate) fn resolve_media_flow_context<'a>(
         let excluded = unavailable_model_accounts(state, manifest, &model.model_id);
         state
             .store
-            .first_available_account_for_key_excluding(&manifest.platform_id, caller_key, &excluded)
+            .select_account(
+                &manifest.platform_id,
+                caller_key,
+                &excluded,
+                if expected_kind == TaskKind::Video {
+                    "video"
+                } else {
+                    "image"
+                },
+            )
             .map(|account| state.store.account_with_required_runtime_proxy(account))
             .transpose()
             .map_err(|message| (409, "proxy_unavailable", message))?
@@ -217,10 +226,15 @@ pub(crate) fn next_failover_context<'a>(
             current.manifest,
             &current.model.model_id,
         ));
-        let account = state.store.first_available_account_for_key_excluding(
+        let account = state.store.select_account(
             &current.manifest.platform_id,
             caller_key,
             &excluded,
+            if current.model.task_kind == TaskKind::Video {
+                "video"
+            } else {
+                "image"
+            },
         )?;
         let account = state.store.account_with_required_runtime_proxy(account);
         if let Ok(account) = &account {

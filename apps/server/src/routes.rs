@@ -10,7 +10,15 @@ use crate::{
     ServerState,
 };
 
-pub async fn health() -> impl Responder {
+pub async fn health(state: Option<web::Data<ServerState>>) -> impl Responder {
+    if state.is_some_and(|s| {
+        s.store
+            .write_failed
+            .load(std::sync::atomic::Ordering::Acquire)
+    }) {
+        return HttpResponse::ServiceUnavailable()
+            .json(json!({"ok":false,"error":"storage_write_failed"}));
+    }
     let install_root = std::env::current_dir()
         .ok()
         .map(|path| path.to_string_lossy().to_string())
@@ -232,6 +240,14 @@ fn matches_filter(filter: &Option<String>, value: &str) -> bool {
 
 pub async fn tasks(state: web::Data<ServerState>, query: web::Query<TaskQuery>) -> impl Responder {
     let page = PageQuery::new(query.limit, query.offset);
+    if state.store.writer.is_some() {
+        let path = state.store.path.clone();
+        let query = query.into_inner();
+        return match web::block(move || sqlite_task_page(&path, &query, &page)).await {
+            Ok(Ok(data)) => HttpResponse::Ok().json(json!({"data":data})),
+            _ => HttpResponse::ServiceUnavailable().json(json!({"error":"任务列表读取失败"})),
+        };
+    }
     let data = state.store.read_tasks(|tasks| {
         let mut matches = tasks
             .iter()
@@ -255,6 +271,46 @@ pub async fn tasks(state: web::Data<ServerState>, query: web::Query<TaskQuery>) 
             .collect::<Vec<_>>()
     });
     HttpResponse::Ok().json(json!({ "data": data }))
+}
+
+fn sqlite_task_page(
+    path: &std::path::Path,
+    query: &TaskQuery,
+    page: &PageQuery,
+) -> rusqlite::Result<Vec<Value>> {
+    let db = crate::store_persistence::read_connection(path)?;
+    let mut sql = "SELECT payload FROM mg_tasks WHERE 1".to_owned();
+    let mut args = Vec::new();
+    for (name, value) in [
+        ("platform", &query.platform),
+        ("task_kind", &query.task_kind),
+        ("account_id", &query.account_id),
+        ("status", &query.status),
+        ("model_id", &query.model_id),
+    ] {
+        if let Some(value) = value.as_ref().filter(|v| !v.is_empty()) {
+            sql.push_str(&format!(" AND json_extract(payload,'$.{name}')=?"));
+            args.push(value.clone());
+        }
+    }
+    sql.push_str(" ORDER BY json_extract(payload,'$.created_at') DESC,rowid ASC LIMIT ? OFFSET ?");
+    args.push(page.limit().to_string());
+    args.push(page.offset().min(i64::MAX as usize).to_string());
+    let mut stmt = db.prepare(&sql)?;
+    let mut cur = stmt.query(rusqlite::params_from_iter(args))?;
+    let mut data = Vec::new();
+    while let Some(row) = cur.next()? {
+        let task =
+            serde_json::from_slice::<TaskRecord>(row.get_ref(0)?.as_bytes()?).map_err(|e| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    0,
+                    rusqlite::types::Type::Text,
+                    Box::new(e),
+                )
+            })?;
+        data.push(task_summary(&task));
+    }
+    Ok(data)
 }
 
 fn task_summary(task: &TaskRecord) -> Value {

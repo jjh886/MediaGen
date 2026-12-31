@@ -132,36 +132,37 @@ fn prepare_video_submission(
         .reserve_with_limit(settings.video_task_queue_limit, "视频")
         .map_err(|message| openai_error(429, "queue_full", &message))?;
 
-    let context = state
-        .store
-        .with_account_dispatch(|| {
-            resolve_media_flow_context(
-                state,
-                &body.model,
-                TaskKind::Video,
-                Some(&caller_key),
-                task_id.clone(),
-            )
-        })
-        .map_err(api_error_response)?;
-    let mut task = new_video_task(
-        &task_id,
-        context.manifest,
-        &context.model.model_id,
-        &body,
-        &context.account.id,
-        &owner_hash,
-    );
-    let mut metadata: Value =
-        serde_json::from_str(task.result_data.as_deref().unwrap_or("{}")).unwrap_or_default();
-    metadata["_recovery_ciphertext"] = serde_json::json!(state
+    let encrypted = state
         .credential_cipher
         .encrypt(&serde_json::json!({"request":body,"caller_key":caller_key}).to_string())
-        .map_err(|_| openai_error(500, "storage_error", "保存视频恢复请求失败"))?);
-    task.result_data = Some(metadata.to_string());
-    let first_account_id = context.account.id.clone();
-    let response = openai_video(&task);
-    state.store.insert_task(task);
+        .map_err(|_| openai_error(500, "storage_error", "保存视频恢复请求失败"))?;
+    // 选定账号和登记排队占用必须原子完成，避免并发提交时都选中同一空闲账号。
+    let (first_account_id, response) = state.store.with_account_dispatch(|| {
+        let context = resolve_media_flow_context(
+            state,
+            &body.model,
+            TaskKind::Video,
+            Some(&caller_key),
+            task_id.clone(),
+        )
+        .map_err(api_error_response)?;
+        let mut task = new_video_task(
+            &task_id,
+            context.manifest,
+            &context.model.model_id,
+            &body,
+            &context.account.id,
+            &owner_hash,
+        );
+        let mut metadata: Value =
+            serde_json::from_str(task.result_data.as_deref().unwrap_or("{}")).unwrap_or_default();
+        metadata["_recovery_ciphertext"] = Value::String(encrypted);
+        task.result_data = Some(metadata.to_string());
+        let first_account_id = context.account.id.clone();
+        let response = openai_video(&task);
+        state.store.insert_task(task);
+        Ok::<_, HttpResponse>((first_account_id, response))
+    })?;
     state
         .store
         .add_task_event(&task_id, "info", "视频任务进入队列".to_string());
@@ -191,6 +192,7 @@ fn spawn_video_submission(state: web::Data<ServerState>, submission: VideoSubmis
     actix_web::rt::spawn(async move {
         let _upload_use = upload_use;
         let _permit = reservation.activate_with_concurrency(concurrency).await;
+        state.store.start_task(&task_id);
         run_recoverable_video(&state, body, caller_key, task_id, first_account_id).await;
     });
     response
@@ -271,12 +273,8 @@ fn saved_video(
     let account = state
         .store
         .account_by_id(task.account_id.as_deref().ok_or("视频原账号缺失")?)
+        .filter(|account| account.platform == task.platform)
         .ok_or("视频原账号不存在")?;
-    if !state.store.global_api_key_allowed(&key)
-        && !crate::access_control::account_key_allowed(&account.api_key, &key)
-    {
-        return Err("视频调用方授权已失效".into());
-    }
     let body: OpenAiVideoRequest =
         serde_json::from_value(value["request"].clone()).map_err(|_| "视频恢复参数无效")?;
     body.validate().map_err(|(_, _, message)| message)?;
@@ -287,147 +285,130 @@ pub(crate) fn recover_pending(state: web::Data<ServerState>) {
     for task in state.store.list_tasks(None).into_iter().filter(|task| {
         task.task_kind == "video" && matches!(task.status.as_str(), "queued" | "processing")
     }) {
+        spawn_saved_video(state.clone(), task);
+    }
+    // 旧版本可能只恢复了账号，仍有同账号的视频停在待验证状态。
+    for account in state.store.list_accounts(None) {
+        resume_verified_tasks(&state, &account.id, None);
+    }
+}
+
+pub(crate) fn resume_verified_tasks(
+    state: &ServerState,
+    account_id: &str,
+    confirmed_task: Option<&str>,
+) {
+    for task in state
+        .store
+        .resume_tasks_after_verification(account_id, confirmed_task)
+    {
+        state
+            .store
+            .add_task_event(&task.id, "info", "账号验证已完成，任务已重新排队".into());
+        if task.task_kind == "video" {
+            spawn_saved_video(web::Data::new(state.clone()), task);
+        }
+    }
+}
+
+fn spawn_saved_video(state: web::Data<ServerState>, task: crate::store::TaskRecord) {
+    actix_web::rt::spawn(async move {
+        // 同一账号可能打开了多个接管窗口，恢复前关闭原任务遗留的窗口。
+        crate::routes::cancel_task_browser_sessions(&state, &task.id).await;
         let (body, key, account) = match saved_video(&state, &task) {
             Ok(value) => value,
             Err(message) => {
                 state.store.fail_task(&task.id, message);
-                continue;
+                return;
             }
         };
-        let state = state.clone();
-        actix_web::rt::spawn(async move {
-            loop {
-                if crate::media_execution::ensure_task_not_cancelled(&state, &task.id).is_err() {
-                    return;
+        while state.store.read_tasks(|tasks| {
+            tasks
+                .iter()
+                .any(|t| t.id == task.id && t.status == task.status)
+        }) {
+            let released = state.store.dispatch_notify.notified();
+            let settings = state.store.settings();
+            if let Ok(reservation) = state
+                .video_task_queue
+                .reserve_with_limit(settings.video_task_queue_limit, "视频")
+            {
+                let _permit = reservation
+                    .activate_with_concurrency(settings.video_task_concurrency)
+                    .await;
+                match try_start_saved_video(&state, &task, &account, &key) {
+                    Ok(VideoAdmission::Start) => {
+                        run_recoverable_video(&state, body, key, task.id, account).await;
+                        return;
+                    }
+                    Ok(VideoAdmission::Stop) => return,
+                    Ok(VideoAdmission::Wait) => {}
+                    Err(message) => {
+                        state.store.fail_task(&task.id, message.into());
+                        return;
+                    }
                 }
-                let settings = state.store.settings();
-                if let Ok(reservation) = state
-                    .video_task_queue
-                    .reserve_with_limit(settings.video_task_queue_limit, "视频")
-                {
-                    let _permit = reservation
-                        .activate_with_concurrency(settings.video_task_concurrency)
-                        .await;
-                    run_recoverable_video(&state, body, key, task.id, account).await;
-                    return;
-                }
-                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
             }
-        });
-    }
+            tokio::select! {
+                _ = released => {},
+                _ = tokio::time::sleep(std::time::Duration::from_secs(2)) => {},
+            }
+        }
+    });
+}
+
+enum VideoAdmission {
+    Start,
+    Wait,
+    Stop,
+}
+
+// 同账号的待恢复视频不能互相占满并发。拿到全局执行槽后，再按原账号的限额和间隔准入。
+fn try_start_saved_video(
+    state: &ServerState,
+    task: &crate::store::TaskRecord,
+    account_id: &str,
+    key: &str,
+) -> Result<VideoAdmission, &'static str> {
+    state.store.with_account_dispatch(|| {
+        if !state.store.read_tasks(|tasks| {
+            tasks.iter().any(|t| {
+                t.id == task.id && t.status == task.status && t.account_id == task.account_id
+            })
+        }) {
+            return Ok(VideoAdmission::Stop);
+        }
+        let account = state
+            .store
+            .account_by_id(account_id)
+            .ok_or("视频原账号不存在")?;
+        if !state.store.global_api_key_allowed(key)
+            && !crate::access_control::account_key_allowed(&account.api_key, key)
+        {
+            return Err("视频调用方授权已失效");
+        }
+        if account.login_state == "verification_required" {
+            state
+                .store
+                .require_task_verification(&task.id, "平台要求人工验证".into());
+            return Ok(VideoAdmission::Stop);
+        }
+        // 重启前已在执行的任务本身就在并发计数内，不能再申请一次。
+        if task.status == "queued" {
+            if !crate::store_quota::account_can_wait_for_kind(&account, "video") {
+                return Err("原视频账号不可用，请检查账号状态和额度");
+            }
+            let mut tasks = state.store.dispatch_tasks(Some(&task.id));
+            tasks.retain(|t| t.task_kind != "video" || t.status != "queued");
+            if !crate::store_helpers::account_ready_for_kind(&account, &tasks, "video") {
+                return Ok(VideoAdmission::Wait);
+            }
+            state.store.start_task(&task.id);
+        }
+        Ok(VideoAdmission::Start)
+    })
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::Arc;
-    #[actix_web::test]
-    async fn video_request_and_upstream_checkpoint_survive_restart_but_cancelled_tasks_stay_cancelled(
-    ) {
-        for cancelled in [false, true] {
-            let mut state = crate::video_api_tests::video_state(
-                "restart",
-                "https://example.test/original.mp4",
-                0,
-            );
-            let root = state.store.path.parent().unwrap().to_owned();
-            state.credential_cipher =
-                Arc::new(crate::generation_queue::CredentialCipher::new(&root).unwrap());
-            let mut manifest = state
-                .plugin_loader
-                .get_plugin("fake-video")
-                .unwrap()
-                .clone();
-            manifest.flows.get_mut("generate_video").unwrap().steps[0]["script"] = serde_json::json!(
-                "function main(){const saved=host.checkpoint();if(saved.conversation_id!=='original')throw new Error('must not submit');return {videos:[{video_url:'https://example.test/original.mp4'}]}}"
-            );
-            let directory = state.plugin_loader.get_plugin_dir("fake-video").unwrap();
-            std::fs::write(
-                directory.join("manifest.json"),
-                serde_json::to_vec(&manifest).unwrap(),
-            )
-            .unwrap();
-            state.plugin_loader = Arc::new(
-                mediagen_plugin_runtime::PluginLoader::load_from(directory.parent().unwrap())
-                    .unwrap(),
-            );
-            let mut state = web::Data::new(state);
-            let body: OpenAiVideoRequest =
-                serde_json::from_value(serde_json::json!({"model":"fake-video","prompt":"原请求"}))
-                    .unwrap();
-            let task_id = format!("video_{}", Uuid::new_v4().simple());
-            let upload_use = crate::upload_cleanup::register(
-                &state,
-                &task_id,
-                "video-key",
-                &serde_json::json!({}),
-            )
-            .await
-            .unwrap();
-            let submission = prepare_video_submission(
-                &state,
-                AuthorizedVideoRequest {
-                    task_id,
-                    upload_use,
-                    body,
-                    caller_key: "video-key".into(),
-                    owner_hash: hash_secret("video-key"),
-                },
-            )
-            .unwrap();
-            let id = submission.task_id.clone();
-            let account = state
-                .store
-                .account_by_id(&submission.first_account_id)
-                .unwrap();
-            let host = crate::server_plugin_host::ServerPluginHost::new_for_account(&account)
-                .with_storage(
-                    state.credential_cipher.clone(),
-                    &account.profile_dir,
-                    &manifest,
-                )
-                .with_events(None, id.clone());
-            host.checkpoint(
-                &serde_json::json!({"value":{"phase":"accepted","conversation_id":"original"}}),
-            )
-            .await
-            .unwrap();
-            state.store.start_task(&id);
-            if cancelled {
-                state.store.cancel_task(&id);
-            }
-            drop(submission);
-            let mut restarted = state.get_ref().clone();
-            restarted.store =
-                Arc::new(crate::store::AppStore::load(root.join("server-state.json")));
-            restarted.credential_cipher =
-                Arc::new(crate::generation_queue::CredentialCipher::new(&root).unwrap());
-            state = web::Data::new(restarted);
-            recover_pending(state.clone());
-            if cancelled {
-                tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-                assert_eq!(state.store.task_by_id(&id).unwrap().status, "cancelled");
-                assert_eq!(
-                    state.store.account_by_id(&account.id).unwrap().used_total,
-                    0
-                );
-            } else {
-                tokio::time::timeout(std::time::Duration::from_secs(3), async {
-                    while state.store.task_by_id(&id).unwrap().status != "completed" {
-                        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-                    }
-                })
-                .await
-                .unwrap();
-                let task = state.store.task_by_id(&id).unwrap();
-                assert!(task.result_data.unwrap().contains("original.mp4"));
-                assert_eq!(
-                    state.store.account_by_id(&account.id).unwrap().used_total,
-                    1
-                );
-            }
-            std::fs::remove_dir_all(root).unwrap();
-            let _ = std::fs::remove_dir_all(account.profile_dir);
-        }
-    }
-}
+#[path = "video_creation_tests.rs"]
+mod tests;

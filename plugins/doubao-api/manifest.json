@@ -130,7 +130,7 @@
   "registration": {
     "enabled": false
   },
-  "version": "2.6.7",
+  "version": "2.7.0",
   "platform_id": "doubao-api",
   "display_name": "豆包工作",
   "sort_order": 50,
@@ -544,7 +544,7 @@
       "text_daily_limit": 0,
       "text_total_limit": 0,
       "cooldown_seconds": 30,
-      "task_interval_seconds": 3
+      "task_interval_seconds": 0
     }
   },
   "login_detection": {
@@ -553,6 +553,9 @@
     "verification_ready_script": "verification_ready.js",
     "context_file": "verification.json",
     "await_promise": true
+  },
+  "login_supplement": {
+    "script_files": ["upload.js", "work_cli.js", "login_cli.js"]
   },
   "login_credential_capture": {
     "script_files": ["@shared/api_login_fingerprint.js", "config.js", "capture_auth.js"],

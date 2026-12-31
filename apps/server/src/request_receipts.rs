@@ -101,6 +101,19 @@ pub(crate) async fn expire(state: &ServerState) -> Result<(), String> {
     .map(|_| ()).map_err(|_| "回执清理失败".into())
 }
 
+/// 暂时失败的请求可能在重启后继续执行，保留其恢复上下文依赖的附件。
+pub(crate) async fn recovering_tasks(
+    state: &ServerState,
+) -> std::io::Result<std::collections::HashSet<String>> {
+    let root = state.file_root.clone();
+    web::block(move||{
+        let db=db(&root)?;
+        let mut query=db.prepare("SELECT task FROM receipts WHERE expires>unixepoch() AND status IN ('running','recovering','failed') AND task IN (SELECT task FROM receipt_context)")?;
+        let rows=query.query_map([],|row|row.get::<_,String>(0))?;
+        rows.collect::<rusqlite::Result<std::collections::HashSet<_>>>()
+    }).await.map_err(std::io::Error::other)?.map_err(std::io::Error::other)
+}
+
 pub(crate) async fn lookup(
     state: web::Data<ServerState>,
     req: HttpRequest,

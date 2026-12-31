@@ -1,8 +1,14 @@
 import type { ReactNode } from 'react'
 import type { AppSettings } from '@/shared/services/settings-service'
-import { cardStyle, titleStyle, Field } from './settings-shared'
+import { cardStyle, titleStyle, Field, NumInput } from './settings-shared'
 
-export function ApiServiceCard({ settings: s }: { settings: AppSettings }) {
+export function ApiServiceCard({
+  settings: s,
+  update,
+}: {
+  settings: AppSettings
+  update: (key: 'video_task_concurrency', value: number) => void
+}) {
   return (
     <div style={cardStyle}>
       <h2 style={titleStyle}>API 服务</h2>
@@ -11,6 +17,15 @@ export function ApiServiceCard({ settings: s }: { settings: AppSettings }) {
       </Field>
       <Field label="监听地址" hint="默认 0.0.0.0，通过 MEDIAGEN_HOST 环境变量配置，重启后生效。">
         <ReadOnlyValue>{s.api_address}</ReadOnlyValue>
+      </Field>
+      <Field
+        label="视频总并发"
+        hint="所有平台共享。每个账号仍按各自的并发设置派单，保存后对新任务生效。"
+      >
+        <NumInput
+          value={s.video_task_concurrency}
+          onChange={(n) => update('video_task_concurrency', Math.max(1, n))}
+        />
       </Field>
     </div>
   )

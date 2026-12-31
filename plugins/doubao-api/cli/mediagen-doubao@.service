@@ -1,0 +1,28 @@
+[Unit]
+Description=MediaGen Doubao Work video jobs
+Requires=mediagen-doubao@%i.socket
+After=mediagen-doubao@%i.socket network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+User=mg-doubao-%i
+StateDirectory=mg-doubao-%i
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/mg-doubao-%i
+Environment=HOME=/var/lib/mg-doubao-%i
+Environment=DOUBAO_SLOT=%i
+EnvironmentFile=/etc/mediagen-doubao-pool.env
+ExecStart=/usr/bin/node /opt/mediagen/plugins/doubao-api/cli/worker.cjs
+UMask=0077
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+InaccessiblePaths=-/var/lib/mediagen -/opt/mediagen-src -/var/cache/mediagen
+Restart=on-failure
+RestartSec=5

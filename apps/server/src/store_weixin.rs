@@ -1,3 +1,4 @@
+use crate::store_writes::Save;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
@@ -38,7 +39,7 @@ impl AppStore {
             .weixin_binding
             .lock()
             .unwrap_or_else(|err| err.into_inner()) = Some(binding);
-        self.save();
+        self.save(Save::Weixin);
     }
 
     pub(crate) fn remove_weixin_binding(&self) {
@@ -62,7 +63,7 @@ impl AppStore {
             .lock()
             .unwrap_or_else(|err| err.into_inner())
             .clear();
-        self.save();
+        self.save(Save::Weixin);
     }
 
     pub(crate) fn renew_weixin_activation(
@@ -83,7 +84,7 @@ impl AppStore {
         binding.activation_expires_at = Some(expires_at.to_rfc3339());
         binding.updated_at = now.to_rfc3339();
         drop(binding_guard);
-        self.save();
+        self.save(Save::Weixin);
         Ok(())
     }
 
@@ -101,7 +102,7 @@ impl AppStore {
             binding.activation_expires_at = None;
             binding.updated_at = now;
         }
-        self.save();
+        self.save(Save::Weixin);
     }
 
     pub(crate) fn update_weixin_context(&self, context_ciphertext: &str) {
@@ -114,7 +115,7 @@ impl AppStore {
             binding.context_token_ciphertext = context_ciphertext.to_string();
             binding.updated_at = Utc::now().to_rfc3339();
         }
-        self.save();
+        self.save(Save::Weixin);
     }
 
     pub(crate) fn mark_weixin_reauth_required(&self, reason: &str) {
@@ -155,7 +156,7 @@ impl AppStore {
             update(binding, now.clone());
             binding.updated_at = now;
         }
-        self.save();
+        self.save(Save::Weixin);
     }
 
     pub(crate) fn get_weixin_preferences(&self) -> WeixinPreferencesRecord {
@@ -173,7 +174,7 @@ impl AppStore {
             .weixin_preferences
             .lock()
             .unwrap_or_else(|err| err.into_inner()) = preferences;
-        self.save();
+        self.save(Save::Weixin);
     }
 
     pub(crate) fn enqueue_weixin_outbound(
@@ -183,6 +184,7 @@ impl AppStore {
         content_json: &str,
     ) {
         self.enqueue_weixin_message("outbound", None, client_id, message_type, content_json);
+        self.save(Save::Weixin);
     }
 
     pub(crate) fn save_weixin_inbound_batch(&self, messages: &[(String, String)], cursor: &str) {
@@ -206,7 +208,7 @@ impl AppStore {
                 binding.updated_at = Utc::now().to_rfc3339();
             }
         }
-        self.save();
+        self.save(Save::Weixin);
     }
 
     fn enqueue_weixin_message(
@@ -266,7 +268,7 @@ impl AppStore {
         item.processed_at = Some(now.to_rfc3339());
         let value = item.clone();
         drop(messages);
-        self.save();
+        self.save(Save::Weixin);
         Some(value)
     }
 
@@ -287,7 +289,7 @@ impl AppStore {
             message.next_attempt_at = next_attempt_at.to_rfc3339();
             message.last_error = Some(error.chars().take(400).collect());
         }
-        self.save();
+        self.save(Save::Weixin);
     }
 
     pub(crate) fn finish_weixin_message(&self, id: &str, status: &str) {
@@ -301,7 +303,7 @@ impl AppStore {
             message.status = status.to_string();
             message.processed_at = Some(Utc::now().to_rfc3339());
         }
-        self.save();
+        self.save(Save::Weixin);
     }
 
     pub(crate) fn count_recent_weixin_commands(&self, since: DateTime<Utc>) -> usize {
@@ -332,7 +334,7 @@ impl AppStore {
             updated_at: now,
         });
         drop(links);
-        self.save();
+        self.save(Save::Weixin);
     }
 
     pub(crate) fn next_weixin_task_delivery(&self) -> Option<WeixinTaskDelivery> {
@@ -370,7 +372,7 @@ impl AppStore {
             link.result_delivery_status = status.to_string();
             link.updated_at = Utc::now().to_rfc3339();
         }
-        self.save();
+        self.save(Save::Weixin);
     }
 
     pub(crate) fn get_weixin_notification_cursor(&self, key: &str) -> Option<String> {
@@ -399,7 +401,7 @@ impl AppStore {
             });
         }
         drop(cursors);
-        self.save();
+        self.save(Save::Weixin);
     }
 
     pub(crate) fn list_desktop_task_events(
@@ -463,7 +465,7 @@ impl AppStore {
             });
         }
         drop(states);
-        self.save();
+        self.save(Save::Weixin);
     }
 }
 

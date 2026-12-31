@@ -1,3 +1,4 @@
+use crate::store_writes::Save;
 use std::cmp::Ordering;
 
 use chrono::{DateTime, Utc};
@@ -28,11 +29,12 @@ impl AppStore {
             .max()
             .unwrap_or(0)
             .saturating_add(1);
+        let id = task.id.clone();
         tasks.push(task);
         jobs.push(job);
         drop(jobs);
         drop(tasks);
-        self.save();
+        self.try_save(Save::Queue(vec![id]))?;
         Ok(())
     }
 
@@ -150,7 +152,7 @@ impl AppStore {
         job.updated_at = now.to_rfc3339();
         let claimed = job.clone();
         drop(jobs);
-        self.save();
+        self.save(Save::Queue(vec![claimed.task_id.clone()]));
         Some(claimed)
     }
 
@@ -161,10 +163,12 @@ impl AppStore {
             .lock()
             .unwrap_or_else(|err| err.into_inner());
         let mut recovered = 0;
+        let mut changed = Vec::new();
         for job in jobs
             .iter_mut()
             .filter(|job| job.state == GenerationJobState::Leased)
         {
+            changed.push(job.task_id.clone());
             if let Some(task) = tasks.iter().find(|task| {
                 task.id == job.task_id && matches!(task.status.as_str(), "completed" | "cancelled")
             }) {
@@ -176,6 +180,7 @@ impl AppStore {
                 job.lease_until = None;
                 job.completed_at = task.completed_at.clone().or_else(|| Some(now.to_rfc3339()));
                 job.updated_at = now.to_rfc3339();
+                crate::store_persistence::compact_job(job);
                 recovered += 1;
                 continue;
             }
@@ -194,7 +199,7 @@ impl AppStore {
         drop(jobs);
         drop(tasks);
         if recovered > 0 {
-            self.save();
+            self.save(Save::Queue(changed));
         }
         recovered
     }
@@ -235,7 +240,7 @@ impl AppStore {
         }
         drop(jobs);
         drop(tasks);
-        self.save();
+        self.save(Save::Queue(vec![task_id.to_string()]));
     }
 
     pub fn finish_generation_job(
@@ -262,8 +267,9 @@ impl AppStore {
         job.lease_until = None;
         job.updated_at = now.clone();
         job.completed_at = Some(now);
+        crate::store_persistence::compact_job(job);
         drop(jobs);
-        self.save();
+        self.save(Save::Queue(vec![task_id.to_string()]));
     }
 
     pub fn apply_generation_queue_action(
@@ -302,7 +308,7 @@ impl AppStore {
         }
         drop(jobs);
         drop(tasks);
-        self.save();
+        self.try_save(Save::Queue(actionable.clone()))?;
         Ok(actionable.len())
     }
 
@@ -330,7 +336,7 @@ impl AppStore {
         let cancelled = task.clone();
         drop(jobs);
         drop(tasks);
-        self.save();
+        self.try_save(Save::Queue(vec![task_id.to_string()]))?;
         Ok(cancelled)
     }
 }
@@ -391,11 +397,13 @@ fn cancel_job(task: &mut TaskRecord, job: &mut GenerationJobRecord) {
     job.lease_until = None;
     job.updated_at = now.clone();
     job.completed_at = Some(now);
+    crate::store_persistence::compact_job(job);
     mark_task_cancelled(task);
 }
 
 fn mark_task_cancelled(task: &mut TaskRecord) {
     task.status = "cancelled".to_string();
+    crate::store_persistence::compact_video(task);
     task.error_message = Some("用户取消".to_string());
     task.completed_at = Some(Utc::now().to_rfc3339());
 }

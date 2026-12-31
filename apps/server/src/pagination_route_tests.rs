@@ -343,3 +343,45 @@ fn test_root(name: &str) -> std::path::PathBuf {
     let _ = std::fs::remove_dir_all(&root);
     root
 }
+
+#[actix_web::test]
+async fn sqlite_paginates_filtered_tasks_and_unicode_logs() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = server_state(
+        dir.path().to_owned(),
+        mediagen_plugin_runtime::PluginLoader::empty(),
+    );
+    state.store = std::sync::Arc::new(crate::store::AppStore::load(dir.path().join("test.sqlite")));
+    for i in 0..7 {
+        let mut t = task(i, timestamp(i));
+        if i % 2 == 0 {
+            t.status = "failed".to_string();
+        }
+        state.store.insert_task(t);
+        state
+            .store
+            .add_audit_log("engine", "info", format!("条目 {i} Ä"), String::new(), None);
+    }
+    let app = crate::init_admin_test_app!(state);
+    for (uri, key, value) in [
+        (
+            "/api/tasks?platform=fake&status=failed&offset=1&limit=1",
+            "id",
+            "task-04",
+        ),
+        (
+            "/api/logs?module=engine&keyword=%C3%A4&offset=1&limit=1",
+            "summary",
+            "条目 5 Ä",
+        ),
+        ("/api/logs?level=info&limit=1", "summary", "条目 6 Ä"),
+    ] {
+        let body: Value = actix_test::call_and_read_body_json(
+            &app,
+            actix_test::TestRequest::get().uri(uri).to_request(),
+        )
+        .await;
+        assert_eq!(body["data"].as_array().unwrap().len(), 1);
+        assert_eq!(body["data"][0][key], value);
+    }
+}

@@ -1,3 +1,4 @@
+use crate::store_writes::Save;
 use chrono::{Local, Utc};
 use mediagen_browser_gateway::{
     BrowserSession, BrowserSessionPurpose, BROWSER_OS_METADATA_KEY, BROWSER_VERSION_METADATA_KEY,
@@ -75,7 +76,7 @@ impl AppStore {
         }
         let account = account.clone();
         drop(accounts);
-        self.save();
+        self.save(Save::Accounts);
         Some(account)
     }
 
@@ -113,28 +114,67 @@ impl AppStore {
                             crate::access_control::account_key_allowed(&account.api_key, key)
                         }))
             })
-            .min_by_key(|account| (account.policy.priority, account.policy.last_used_at.clone()))
+            .min_by_key(|account| {
+                let load = if kind == "video" {
+                    tasks
+                        .iter()
+                        .filter(|t| {
+                            t.task_kind == "video"
+                                && t.account_id.as_deref() == Some(account.id.as_str())
+                                && crate::store_helpers::task_is_active(t)
+                        })
+                        .count()
+                } else {
+                    0
+                };
+                (
+                    account.policy.priority,
+                    load,
+                    account.policy.last_used_at.clone(),
+                )
+            })
             .cloned()
     }
     /// 活跃执行器即使已被标记取消，退出前仍占用账号；恢复等待排除本任务旧记录。
     pub(crate) fn dispatch_tasks(&self, task_id: Option<&str>) -> Vec<crate::store::TaskRecord> {
-        let mut tasks = self
-            .tasks
-            .lock()
-            .unwrap_or_else(|err| err.into_inner())
-            .clone();
+        let tasks = self.tasks.lock().unwrap_or_else(|err| err.into_inner());
         let leases = self
             .protocol_leases
             .lock()
             .unwrap_or_else(|err| err.into_inner());
-        for task in &mut tasks {
-            if leases.contains(&task.id) {
-                task.status = "processing".into();
+        // 调度只需要并发计数和最近一次执行时间，避免复制所有历史请求和结果。
+        let mut latest = std::collections::HashMap::new();
+        let mut selected = Vec::new();
+        for task in tasks.iter() {
+            let leased = leases.contains(&task.id);
+            if !leased && task_id == Some(task.id.as_str()) {
+                continue;
+            }
+            if leased || crate::store_helpers::task_is_active(task) {
+                selected.push(task);
+            } else if let (Some(account), Some(time)) = (
+                &task.account_id,
+                crate::store_helpers::task_dispatch_time(task),
+            ) {
+                let entry = latest
+                    .entry((account, task.task_kind == "text"))
+                    .or_insert((time, task));
+                if time > entry.0 {
+                    *entry = (time, task);
+                }
             }
         }
-        tasks.retain(|task| task_id != Some(task.id.as_str()) || leases.contains(&task.id));
-        drop(leases);
-        tasks
+        selected.extend(latest.values().map(|(_, t)| *t));
+        selected
+            .into_iter()
+            .map(|task| {
+                let mut record = task.clone();
+                if leases.contains(&record.id) {
+                    record.status = "processing".into();
+                }
+                record
+            })
+            .collect()
     }
 
     pub(crate) fn mark_account_dispatched(&self, id: &str) {
@@ -147,6 +187,7 @@ impl AppStore {
         {
             account.policy.last_used_at = Some(Utc::now().to_rfc3339());
         }
+        self.save(Save::Accounts);
     }
     pub fn mark_account_usage(&self, account_id: &str) {
         self.mark_account_usage_for(account_id, "image");
@@ -166,7 +207,7 @@ impl AppStore {
             account.policy.last_success_at = Some(Utc::now().to_rfc3339());
         }
         drop(accounts);
-        self.save();
+        self.save(Save::Accounts);
     }
     pub(crate) fn record_account_failure(&self, id: &str, reason: &str, kind: &str) {
         if let Some(account) = self
@@ -185,7 +226,7 @@ impl AppStore {
                 crate::store_quota::remember(account);
             }
         }
-        self.save();
+        self.save(Save::Accounts);
     }
     pub fn upsert_from_browser_session(&self, session: &BrowserSession) -> Option<AccountRecord> {
         match session.purpose {
@@ -354,7 +395,7 @@ impl AppStore {
             }
         }
         drop(accounts);
-        self.save();
+        self.save(Save::Accounts);
         Some(account)
     }
 }

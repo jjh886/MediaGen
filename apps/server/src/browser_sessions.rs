@@ -309,7 +309,12 @@ pub async fn complete_browser_session(
                 state.oauth_logins.finish_login(&oauth_state).await;
             }
             if let Some((task_id, account_id)) = verification_context {
-                finish_human_verification(&state, &task_id, &account_id);
+                finish_human_verification(
+                    &state,
+                    &task_id,
+                    account_id.as_deref(),
+                    &current_session.platform,
+                );
                 return HttpResponse::Ok().json(serde_json::json!({
                     "ok": true,
                     "session": public_browser_session(response.session),
@@ -325,6 +330,7 @@ pub async fn complete_browser_session(
                 _ => state.store.upsert_from_browser_session(&response.session),
             };
             if let Some(account) = &account {
+                crate::video_creation::resume_verified_tasks(&state, &account.id, None);
                 let _ = crate::model_api::refresh_account(&state, account.clone()).await;
             }
             let public_account = account
@@ -363,7 +369,12 @@ async fn prepare_login_completion(
     let manifest = profile
         .as_ref()
         .and_then(|_| state.plugin_loader.get_plugin(&session.platform).cloned());
-    if session.purpose == BrowserSessionPurpose::HumanVerification {
+    let relogin_with_waiting_video = session.purpose == BrowserSessionPurpose::ReloginAccount
+        && session
+            .account_id
+            .as_deref()
+            .is_some_and(|id| state.store.has_waiting_video(id));
+    if session.purpose == BrowserSessionPurpose::HumanVerification || relogin_with_waiting_video {
         if let Some(profile) = profile.as_ref() {
             let account = session
                 .account_id
@@ -380,15 +391,13 @@ async fn prepare_login_completion(
             }
         }
     }
-    if let Some(manifest) = manifest.as_ref() {
-        crate::account_login_credentials::capture_if_configured(state, session, manifest)
-            .await
-            .map_err(login_conflict_response)?;
+    if let (Some(manifest), Some(profile)) = (manifest.as_ref(), profile.as_ref()) {
+        crate::plugin_login_prepare::finish(state, session, manifest, profile).await?;
     }
     Ok((profile, manifest))
 }
 
-fn login_conflict_response(message: String) -> HttpResponse {
+pub(crate) fn login_conflict_response(message: String) -> HttpResponse {
     HttpResponse::Conflict().json(serde_json::json!({
         "ok": false,
         "error": message,
@@ -406,23 +415,30 @@ fn verification_completion_context(session: &BrowserSession) -> Option<(String, 
     Some((task_id.to_string(), session.account_id.clone()))
 }
 
-fn finish_human_verification(state: &ServerState, task_id: &str, account_id: &Option<String>) {
-    if let Some(id) = account_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|id| !id.is_empty())
-    {
-        state.store.mark_account_state(id, "available");
-    }
-    let task = state.store.resume_task_after_verification(task_id);
-    let message = if task.is_some_and(|task| task.task_kind == "video") {
-        "人工验证已完成，原视频未自动重新提交"
-    } else {
-        "人工验证已完成，任务已恢复为可重试状态"
+fn finish_human_verification(
+    state: &ServerState,
+    task_id: &str,
+    account_id: Option<&str>,
+    platform: &str,
+) {
+    let Some(id) = account_id else {
+        return;
     };
-    state
-        .store
-        .add_task_event(task_id, "info", message.to_string());
+    if !state.store.task_by_id(task_id).is_some_and(|task| {
+        task.status == "verification_required"
+            && task.account_id.as_deref() == Some(id)
+            && task.platform == platform
+    }) || !state.store.account_by_id(id).is_some_and(|account| {
+        account.platform == platform
+            && matches!(
+                account.login_state.as_str(),
+                "verification_required" | "available"
+            )
+    }) {
+        return;
+    }
+    state.store.mark_account_state(id, "available");
+    crate::video_creation::resume_verified_tasks(state, id, Some(task_id));
     state.store.add_audit_log(
         "account",
         "info",

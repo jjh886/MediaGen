@@ -78,7 +78,8 @@ fn task_runtime_events_usage_and_verification_are_recorded() {
     assert_eq!(verification.error_message.as_deref(), Some("需要验证"));
 
     let resumed = store
-        .resume_task_after_verification("task-runtime")
+        .resume_tasks_after_verification("acc-runtime", Some("task-runtime"))
+        .pop()
         .unwrap();
     assert_eq!(resumed.status, "queued");
     assert!(resumed.error_message.is_none());
@@ -91,6 +92,42 @@ fn task_runtime_events_usage_and_verification_are_recorded() {
         interrupted.error_message.as_deref(),
         Some("MediaGen 上次退出时任务仍在执行，请重新提交")
     );
+}
+
+#[test]
+fn verification_only_claims_waiting_videos_for_the_recovered_account_once() {
+    let store = temp_store("verification-claim");
+    store.insert_account(account("verified", ""));
+    for (id, account_id, status) in [
+        ("waiting", "verified", "verification_required"),
+        ("other", "other-account", "verification_required"),
+        ("cancelled", "verified", "cancelled"),
+        ("failed", "verified", "failed"),
+        ("completed", "verified", "completed"),
+    ] {
+        store.insert_task(TaskRecord {
+            account_id: Some(account_id.into()),
+            task_kind: "video".into(),
+            ..task(id, status, "2026-06-30T00:00:00Z")
+        });
+    }
+    store.mark_account_state("verified", "verification_required");
+    assert!(store
+        .resume_tasks_after_verification("verified", None)
+        .is_empty());
+    store.mark_account_state("verified", "available");
+    let resumed = store.resume_tasks_after_verification("verified", None);
+    assert_eq!(resumed.len(), 1);
+    assert_eq!(resumed[0].id, "waiting");
+    assert_eq!(resumed[0].status, "queued");
+    assert!(store
+        .resume_tasks_after_verification("verified", Some("waiting"))
+        .is_empty());
+    assert_eq!(
+        store.task_by_id("other").unwrap().status,
+        "verification_required"
+    );
+    assert_eq!(store.task_by_id("cancelled").unwrap().status, "cancelled");
 }
 
 fn task(id: &str, status: &str, created_at: &str) -> TaskRecord {

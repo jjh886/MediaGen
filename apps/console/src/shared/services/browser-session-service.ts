@@ -133,6 +133,12 @@ export type BrowserHistoryAction = 'back' | 'forward' | 'reload'
 interface SessionEnvelope {
   ok: boolean
   session: BrowserSession
+  login_challenge?: LoginChallenge
+}
+
+export interface LoginChallenge {
+  message: string
+  png?: string
 }
 
 export async function createBrowserSession(
@@ -142,8 +148,12 @@ export async function createBrowserSession(
   return response.session
 }
 
-export async function completeBrowserSession(id: string): Promise<BrowserSession> {
+export async function completeBrowserSession(
+  id: string
+): Promise<BrowserSession & { login_challenge?: LoginChallenge }> {
   const response = await apiPost<SessionEnvelope>(`/api/browser-sessions/${id}/complete`)
+  if (response.login_challenge)
+    return { ...response.session, login_challenge: response.login_challenge }
   return response.session
 }
 

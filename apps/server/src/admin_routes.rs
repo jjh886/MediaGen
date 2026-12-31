@@ -237,6 +237,13 @@ pub struct LogQuery {
 }
 
 pub async fn logs(state: web::Data<ServerState>, query: web::Query<LogQuery>) -> impl Responder {
+    if state.store.writer.is_some() {
+        let path = state.store.path.clone();
+        return match web::block(move || sqlite_log_page(&path, &query.into_inner())).await {
+            Ok(Ok(data)) => HttpResponse::Ok().json(json!({"data":data})),
+            _ => HttpResponse::ServiceUnavailable().json(json!({"error":"日志列表读取失败"})),
+        };
+    }
     let data = filter_logs(state.store.list_audit_logs(), &query.into_inner());
     HttpResponse::Ok().json(json!({ "data": data }))
 }
@@ -369,6 +376,59 @@ fn api_key_create_response(record: &ApiKeyRecord, key: &str) -> Value {
         "key": key,
         "masked_key": format!("{}****{}", record.key_prefix, record.key_suffix),
     })
+}
+
+fn sqlite_log_page(
+    path: &std::path::Path,
+    query: &LogQuery,
+) -> rusqlite::Result<Vec<AuditLogRecord>> {
+    let db = crate::store_persistence::read_connection(path)?;
+    let page = PageQuery::new(query.limit, query.offset);
+    let mut sql = "SELECT payload FROM mg_audit_logs WHERE 1".to_owned();
+    let mut args = Vec::new();
+    for (field, value) in [
+        ("module", &query.module),
+        ("level", &query.level),
+        ("task_id", &query.task_id),
+    ] {
+        if let Some(value) = value.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+            sql.push_str(&format!(" AND json_extract(payload,'$.{field}')=?"));
+            args.push(value.to_owned());
+        }
+    }
+    sql.push_str(" ORDER BY json_extract(payload,'$.timestamp') DESC,rowid ASC");
+    // SQLite lower 只处理 ASCII，关键字继续使用与旧版相同的 Unicode 匹配。
+    let mut skip = page.offset();
+    if query.keyword.as_deref().is_none_or(|s| s.trim().is_empty()) {
+        sql.push_str(" LIMIT ? OFFSET ?");
+        args.push(page.limit().to_string());
+        args.push(skip.min(i64::MAX as usize).to_string());
+        skip = 0;
+    }
+    let mut stmt = db.prepare(&sql)?;
+    let mut cur = stmt.query(rusqlite::params_from_iter(args))?;
+    let mut data = Vec::new();
+    while let Some(row) = cur.next()? {
+        let log =
+            serde_json::from_slice::<AuditLogRecord>(row.get_ref(0)?.as_bytes()?).map_err(|e| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    0,
+                    rusqlite::types::Type::Text,
+                    Box::new(e),
+                )
+            })?;
+        if matches_keyword(&query.keyword, &log) {
+            if skip > 0 {
+                skip -= 1;
+                continue;
+            }
+            data.push(log);
+            if data.len() == page.limit() {
+                break;
+            }
+        }
+    }
+    Ok(data)
 }
 
 fn filter_logs(mut logs: Vec<AuditLogRecord>, query: &LogQuery) -> Vec<AuditLogRecord> {

@@ -91,7 +91,10 @@ pub async fn delete_video(
         Ok(task) => task,
         Err(response) => return response,
     };
-    if matches!(task.status.as_str(), "queued" | "processing") {
+    if matches!(
+        task.status.as_str(),
+        "queued" | "processing" | "verification_required"
+    ) {
         return openai_error(409, "invalid_state_error", "运行中的视频请先取消");
     }
     if let Err(err) = tokio::fs::remove_file(mp4_path(&state.file_root, &video_id)).await {
@@ -192,7 +195,6 @@ pub(crate) async fn run_video_task(
     first_account_id: String,
 ) -> Result<Value, ApiError> {
     ensure_task_not_cancelled(state, &task_id)?;
-    state.store.start_task(&task_id);
     state
         .store
         .add_task_event(&task_id, "info", "视频任务开始执行".to_string());

@@ -287,6 +287,31 @@ describe('AccountAddDialog', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
+  it('等待同一登录窗口的补充授权，完成后只回调一次', async () => {
+    mocks.startAccountLoginSession.mockResolvedValue({ id: 'session-second', status: 'active' })
+    mocks.completeBrowserSession
+      .mockResolvedValueOnce({ login_challenge: { message: '确认授权', png: 'iVBORw0KGgo=' } })
+      .mockResolvedValueOnce({ id: 'session-second' })
+    const onSuccess = vi.fn()
+    render(<AccountAddDialog open platform="example" onClose={vi.fn()} onSuccess={onSuccess} />)
+    await screen.findByText('Chrome 154 · 推荐版本')
+    vi.useFakeTimers()
+    try {
+      await act(async () => fireEvent.click(screen.getByText('打开登录页')))
+      await act(async () => vi.advanceTimersByTimeAsync(3000))
+      expect(screen.getByAltText('补充授权二维码')).toHaveAttribute(
+        'src',
+        'data:image/png;base64,iVBORw0KGgo='
+      )
+      expect(onSuccess).not.toHaveBeenCalled()
+      await act(async () => vi.advanceTimersByTimeAsync(3000))
+      expect(onSuccess).toHaveBeenCalledOnce()
+      expect(screen.queryByAltText('补充授权二维码')).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('登录身份未就绪时静默等待，检测通过后仍自动完成', async () => {
     mocks.startAccountLoginSession.mockResolvedValue({
       id: 'session-login',

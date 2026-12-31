@@ -310,7 +310,7 @@ fn latest_task_time(account: &AccountRecord, tasks: &[TaskRecord]) -> Option<Dat
         .max()
 }
 
-fn task_dispatch_time(task: &TaskRecord) -> Option<DateTime<Utc>> {
+pub(crate) fn task_dispatch_time(task: &TaskRecord) -> Option<DateTime<Utc>> {
     task.completed_at
         .as_deref()
         .or(Some(task.created_at.as_str()))

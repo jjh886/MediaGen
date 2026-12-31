@@ -13,7 +13,8 @@ pub use crate::store_models::{
     WeixinAccountNotificationStateRecord, WeixinBindingRecord, WeixinMessageRecord,
     WeixinNotificationCursorRecord, WeixinPreferencesRecord, WeixinTaskLinkRecord,
 };
-use crate::store_persistence::{read_store_snapshot, write_store_snapshot};
+use crate::store_persistence::Writer;
+use crate::store_writes::{Cursor, Save};
 use chrono::{DateTime, Local, Utc};
 
 pub use crate::settings::{AppSettings, SettingsUpdate};
@@ -21,7 +22,9 @@ pub use crate::settings::{AppSettings, SettingsUpdate};
 pub struct AppStore {
     pub(crate) session_affinity: Mutex<std::collections::HashMap<String, (String, i64)>>,
     pub(crate) path: PathBuf,
-    snapshot_writer: Mutex<()>,
+    pub(crate) snapshot_writer: Mutex<Cursor>,
+    pub(crate) writer: Option<Writer>,
+    pub(crate) write_failed: std::sync::atomic::AtomicBool,
     pub(crate) account_dispatch: Mutex<()>,
     pub(crate) dispatch_notify: tokio::sync::Notify,
     pub(crate) protocol_leases: Mutex<std::collections::HashSet<String>>,
@@ -42,8 +45,29 @@ pub struct AppStore {
 }
 
 impl AppStore {
+    #[cfg(test)]
     pub fn load(path: PathBuf) -> Self {
-        let mut snapshot = read_store_snapshot(&path);
+        Self::try_load(path).unwrap()
+    }
+
+    pub fn try_load(path: PathBuf) -> Result<Self, String> {
+        let mut snapshot = crate::store_persistence::load(&path)
+            .map_err(|e| format!("读取应用数据库失败：{e}"))?;
+        let writer = Writer::open(&path).map_err(|e| format!("打开应用数据库失败：{e}"))?;
+        let cursor = Cursor::new(&snapshot);
+        let mut changed = Vec::new();
+        for t in &snapshot.tasks {
+            if matches!(t.status.as_str(), "queued" | "processing")
+                || (t.task_kind == "video"
+                    && t.status == "failed"
+                    && t.error_message.as_deref().is_some_and(|s| {
+                        s.starts_with("generation_failed: verification_required:")
+                    }))
+            {
+                changed.push(t.id.clone());
+            }
+        }
+
         migrate_legacy_api_keys(&mut snapshot);
         for account in &mut snapshot.accounts {
             // 旧版只有媒体额度；迁移后不能把旧图片限额套用到新增文本通道。
@@ -56,7 +80,15 @@ impl AppStore {
                 account.policy.quota_task_kind = Some("media".into());
             }
         }
-        crate::image_api_response::sanitize_persisted_image_tasks(&mut snapshot.tasks);
+        if crate::image_api_response::sanitize_persisted_image_tasks(&mut snapshot.tasks) {
+            changed.extend(
+                snapshot
+                    .tasks
+                    .iter()
+                    .filter(|t| t.task_kind == "image")
+                    .map(|t| t.id.clone()),
+            );
+        }
         crate::video_api_response::restore_verification_tasks(&mut snapshot);
         let recovered = recover_interrupted_direct_tasks(
             &mut snapshot.tasks,
@@ -69,7 +101,9 @@ impl AppStore {
         let store = Self {
             session_affinity: Default::default(),
             path,
-            snapshot_writer: Mutex::new(()),
+            snapshot_writer: Mutex::new(cursor),
+            writer,
+            write_failed: Default::default(),
             account_dispatch: Mutex::new(()),
             dispatch_notify: Default::default(),
             protocol_leases: Default::default(),
@@ -90,8 +124,11 @@ impl AppStore {
                 snapshot.weixin_account_notification_states,
             ),
         };
-        store.save();
-        store
+        store.try_save(Save::Startup)?;
+        if !changed.is_empty() {
+            store.try_save(Save::Tasks(changed))?;
+        }
+        Ok(store)
     }
 
     pub fn list_accounts(&self, platform: Option<&str>) -> Vec<AccountRecord> {
@@ -156,7 +193,7 @@ impl AppStore {
         settings.api_keys.clear();
         let updated = settings.clone();
         drop(settings);
-        self.save();
+        self.save(Save::Settings);
         updated
     }
 
@@ -181,7 +218,7 @@ impl AppStore {
             }
         }
         drop(accounts);
-        self.save();
+        self.save(Save::Accounts);
         Some(account)
     }
 
@@ -192,7 +229,7 @@ impl AppStore {
         let changed = accounts.len() != before;
         drop(accounts);
         if changed {
-            self.save();
+            self.save(Save::Accounts);
         }
         changed
     }
@@ -203,7 +240,7 @@ impl AppStore {
         account.login_state = if disabled { "disabled" } else { "available" }.to_string();
         let account = account.clone();
         drop(accounts);
-        self.save();
+        self.save(Save::Accounts);
         Some(account)
     }
 
@@ -222,7 +259,7 @@ impl AppStore {
         }
         let account = account.clone();
         drop(accounts);
-        self.save();
+        self.save(Save::Accounts);
         Some(account)
     }
 
@@ -245,7 +282,7 @@ impl AppStore {
             .then(|| (Utc::now() + chrono::Duration::seconds(seconds)).to_rfc3339());
         let account = account.clone();
         drop(accounts);
-        self.save();
+        self.save(Save::Accounts);
         Some(account)
     }
 
@@ -254,25 +291,10 @@ impl AppStore {
             .lock()
             .unwrap_or_else(|err| err.into_inner())
             .push(account);
-        self.save();
+        self.save(Save::Accounts);
     }
 
-    pub(crate) fn save(&self) {
-        // 写入按取快照的顺序串行执行，序列化和磁盘写入期间允许查询任务、账号等。
-        let _writer = self
-            .snapshot_writer
-            .lock()
-            .unwrap_or_else(|err| err.into_inner());
-        if let Some(parent) = self.path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        let snapshot = self.snapshot();
-        if write_store_snapshot(&self.path, &snapshot).is_err() {
-            tracing::error!("保存应用快照失败");
-        }
-    }
-
-    fn snapshot(&self) -> StoreSnapshot {
+    pub(crate) fn snapshot(&self) -> StoreSnapshot {
         let accounts = self.accounts.lock().unwrap_or_else(|err| err.into_inner());
         let tasks = self.tasks.lock().unwrap_or_else(|err| err.into_inner());
         let settings = self.settings.lock().unwrap_or_else(|err| err.into_inner());
@@ -350,7 +372,7 @@ impl AppStore {
         }
         drop(accounts);
         if changed {
-            self.save();
+            self.save(Save::Accounts);
         }
     }
 
@@ -363,7 +385,7 @@ impl AppStore {
         }
         drop(accounts);
         if changed {
-            self.save();
+            self.save(Save::Accounts);
         }
     }
 }

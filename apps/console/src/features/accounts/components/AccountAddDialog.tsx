@@ -11,6 +11,7 @@ import {
   completeBrowserSession,
   type BrowserHistoryAction,
   type BrowserSession,
+  type LoginChallenge,
 } from '@/shared/services/browser-session-service'
 import { startAccountLoginSession } from '../services/account-service'
 import AccountBrowserProfileFields from './AccountBrowserProfileFields'
@@ -56,6 +57,7 @@ export default function AccountAddDialog({
   const [loading, setLoading] = useState(false)
   const [errorText, setErrorText] = useState('')
   const [browserSession, setBrowserSession] = useState<BrowserSession | null>(null)
+  const [challenge, setChallenge] = useState<LoginChallenge>()
   const [proxyForm, setProxyForm] = useState<ProxyFormState>(emptyProxyForm)
   const [browserProfileForm, setBrowserProfileForm] =
     useState<BrowserProfileFormState>(emptyBrowserProfileForm)
@@ -66,6 +68,7 @@ export default function AccountAddDialog({
   const [reuseAccountId, setReuseAccountId] = useState('')
   const completingRef = useRef(false)
   const cancelledRef = useRef(false)
+  const activeSession = useRef<string | null>(null)
 
   const isRelogin = !!reloginAccountId
 
@@ -73,8 +76,10 @@ export default function AccountAddDialog({
     if (!open) {
       setLoading(false)
       cancelledRef.current = true
+      activeSession.current = null
       completingRef.current = false
       setBrowserSession(null)
+      setChallenge(undefined)
       setProxyForm(emptyProxyForm)
       setBrowserProfileForm(emptyBrowserProfileForm)
       setBrowserProfileChanged(false)
@@ -142,6 +147,7 @@ export default function AccountAddDialog({
       if (cancelledRef.current) {
         await cancelBrowserSession(session.id).catch(() => undefined)
       } else {
+        activeSession.current = session.id
         setBrowserSession(session)
       }
       setLoading(false)
@@ -162,6 +168,8 @@ export default function AccountAddDialog({
 
   const handleCancel = (cancelRemote = true) => {
     cancelledRef.current = true
+    activeSession.current = null
+    setChallenge(undefined)
     const sessionId = browserSession?.id
     if (cancelRemote && sessionId) {
       void cancelBrowserSession(sessionId).catch(() => undefined)
@@ -183,10 +191,18 @@ export default function AccountAddDialog({
       if (cancelledRef.current || completingRef.current) return
       completingRef.current = true
       try {
-        await completeBrowserSession(browserSession.id)
+        const response = await completeBrowserSession(browserSession.id)
+        if (activeSession.current !== browserSession.id) return
+        if (response.login_challenge) {
+          setChallenge(response.login_challenge)
+          completingRef.current = false
+          return
+        }
         onSuccess()
         handleCancel(false)
       } catch (error) {
+        if (activeSession.current !== browserSession.id) return
+        setChallenge(undefined)
         setErrorText(loginErrorMessage(error))
         completingRef.current = false
       }
@@ -239,6 +255,30 @@ export default function AccountAddDialog({
           <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
             <div style={{ position: 'relative', flex: 1, minHeight: 0 }}>
               <RemoteBrowserPanel session={browserSession} mode="login" />
+              {challenge && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    background: 'var(--bg-primary)',
+                    display: 'grid',
+                    placeContent: 'center',
+                    justifyItems: 'center',
+                    gap: 16,
+                    padding: 24,
+                  }}
+                >
+                  {challenge.png && (
+                    <img
+                      alt="补充授权二维码"
+                      width={240}
+                      height={240}
+                      src={'data:image/png;base64,' + challenge.png}
+                    />
+                  )}
+                  <strong>{challenge.message}</strong>
+                </div>
+              )}
               {typeof browserSession.metadata?.login_instructions === 'string' && (
                 <div
                   style={{
@@ -267,7 +307,7 @@ export default function AccountAddDialog({
                 textAlign: 'left',
               }}
             >
-              {hintText}
+              {challenge ? '正在检查授权状态，完成后窗口会自动关闭' : hintText}
             </div>
           </div>
         ) : loading ? (

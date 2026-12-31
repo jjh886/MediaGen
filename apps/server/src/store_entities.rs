@@ -1,3 +1,4 @@
+use crate::store_writes::Save;
 use std::sync::Mutex;
 
 use chrono::Utc;
@@ -47,14 +48,14 @@ impl AppStore {
             .lock()
             .unwrap_or_else(|err| err.into_inner())
             .push(record.clone());
-        self.save();
+        self.save(Save::Settings);
         record
     }
 
     pub fn delete_api_key(&self, id: &str) -> bool {
         let changed = retain_by_id(&self.api_keys, id);
         if changed {
-            self.save();
+            self.save(Save::Settings);
         }
         changed
     }
@@ -80,14 +81,14 @@ impl AppStore {
             .lock()
             .unwrap_or_else(|err| err.into_inner())
             .push(proxy.clone());
-        self.save();
+        self.save(Save::Proxies);
         proxy
     }
 
     pub fn delete_proxy(&self, id: &str) -> bool {
         let changed = retain_by_id(&self.proxies, id);
         if changed {
-            self.save();
+            self.save(Save::Proxies);
         }
         changed
     }
@@ -97,7 +98,7 @@ impl AppStore {
         let current = proxies.iter_mut().find(|p| p.id == proxy.id)?;
         *current = proxy.clone();
         drop(proxies);
-        self.save();
+        self.save(Save::Proxies);
         Some(proxy)
     }
 
@@ -123,7 +124,7 @@ impl AppStore {
             .lock()
             .unwrap_or_else(|err| err.into_inner())
             .push(audit_log(module, level, summary, detail, task_id));
-        self.save();
+        self.save(Save::Audit);
     }
 
     pub fn clear_audit_logs(&self) {
@@ -131,7 +132,7 @@ impl AppStore {
             .lock()
             .unwrap_or_else(|err| err.into_inner())
             .clear();
-        self.save();
+        self.save(Save::Audit);
     }
 
     pub(crate) fn replace_api_keys_from_settings_update(&self, raw: Option<&str>) {

@@ -1,3 +1,4 @@
+use crate::store_writes::Save;
 use chrono::Utc;
 use uuid::Uuid;
 
@@ -33,7 +34,9 @@ impl AppStore {
             .cloned()
     }
 
-    pub fn insert_task(&self, task: TaskRecord) {
+    pub fn insert_task(&self, mut task: TaskRecord) {
+        crate::store_persistence::compact_video(&mut task);
+        let id = task.id.clone();
         if task.status == "processing" {
             if let Some(id) = &task.account_id {
                 self.mark_account_dispatched(id);
@@ -43,11 +46,12 @@ impl AppStore {
             .lock()
             .unwrap_or_else(|err| err.into_inner())
             .push(task);
-        self.save();
+        self.save(Save::Tasks(vec![id]));
     }
 
     /// 同步协议排队后在原任务上开始执行，不能插入重复占用记录。
     pub(crate) fn dispatch_protocol_task(&self, task: TaskRecord) -> bool {
+        let id = task.id.clone();
         {
             let mut tasks = self.tasks.lock().unwrap_or_else(|err| err.into_inner());
             if let Some(existing) = tasks.iter_mut().find(|existing| existing.id == task.id) {
@@ -62,7 +66,7 @@ impl AppStore {
                 tasks.push(task);
             }
         }
-        self.save();
+        self.save(Save::Tasks(vec![id]));
         true
     }
 
@@ -77,7 +81,7 @@ impl AppStore {
                 message,
                 created_at: Utc::now().to_rfc3339(),
             });
-        self.save();
+        self.save(Save::Events);
     }
 
     pub fn complete_task(&self, id: &str, result: serde_json::Value) -> Option<TaskRecord> {
@@ -123,6 +127,9 @@ impl AppStore {
 
     pub fn start_task(&self, id: &str) -> Option<TaskRecord> {
         self.update_task(id, |task| {
+            if task.status == "cancelled" {
+                return;
+            }
             task.status = "processing".to_string();
             task.error_message = None;
             task.completed_at = None;
@@ -142,28 +149,57 @@ impl AppStore {
 
     pub fn require_task_verification(&self, id: &str, message: String) -> Option<TaskRecord> {
         self.update_task(id, |task| {
+            if task.status == "cancelled" {
+                return;
+            }
             task.status = "verification_required".to_string();
             task.error_message = Some(message);
         })
     }
 
-    pub fn resume_task_after_verification(&self, id: &str) -> Option<TaskRecord> {
-        self.update_task(id, |task| {
-            if task.status != "verification_required" {
-                return;
-            }
-            // 视频接口已向调用方返回终态。不能放回重启恢复队列，否则可能重复生成并计费。
-            if task.task_kind == "video" {
-                task.status = "failed".into();
-                task.error_message =
-                    Some("账号验证已完成，原视频未自动重发，请在原应用核对后重试".into());
-                task.completed_at = Some(Utc::now().to_rfc3339());
-                return;
-            }
-            task.status = "queued".to_string();
+    pub(crate) fn has_waiting_video(&self, account_id: &str) -> bool {
+        self.read_tasks(|tasks| {
+            tasks.iter().any(|task| {
+                task.task_kind == "video"
+                    && task.status == "verification_required"
+                    && task.account_id.as_deref() == Some(account_id)
+            })
+        })
+    }
+
+    /// 持锁领取，避免接管确认和账号刷新同时恢复同一任务。其他类型仍需逐条确认。
+    pub(crate) fn resume_tasks_after_verification(
+        &self,
+        account_id: &str,
+        confirmed_task: Option<&str>,
+    ) -> Vec<TaskRecord> {
+        let accounts = self.accounts.lock().unwrap_or_else(|err| err.into_inner());
+        let Some(account) = accounts
+            .iter()
+            .find(|a| a.id == account_id && a.login_state == "available")
+        else {
+            return Vec::new();
+        };
+        let mut tasks = self.tasks.lock().unwrap_or_else(|err| err.into_inner());
+        let mut resumed = Vec::new();
+        for task in tasks.iter_mut().filter(|task| {
+            task.status == "verification_required"
+                && task.platform == account.platform
+                && task.account_id.as_deref() == Some(account_id)
+                && (task.task_kind == "video" || confirmed_task == Some(task.id.as_str()))
+        }) {
+            task.status = "queued".into();
             task.error_message = None;
             task.completed_at = None;
-        })
+            resumed.push(task.clone());
+        }
+        drop(tasks);
+        drop(accounts);
+        if !resumed.is_empty() {
+            self.save(Save::Tasks(resumed.iter().map(|t| t.id.clone()).collect()));
+            self.dispatch_notify.notify_waiters();
+        }
+        resumed
     }
 
     pub fn cancel_task(&self, id: &str) -> Option<TaskRecord> {
@@ -178,9 +214,10 @@ impl AppStore {
         let mut tasks = self.tasks.lock().unwrap_or_else(|err| err.into_inner());
         let task = tasks.iter_mut().find(|task| task.id == id)?;
         update(task);
+        crate::store_persistence::compact_video(task);
         let task = task.clone();
         drop(tasks);
-        self.save();
+        self.save(Save::Tasks(vec![id.to_string()]));
         self.dispatch_notify.notify_waiters();
         Some(task)
     }
@@ -192,7 +229,7 @@ impl AppStore {
         let changed = tasks.len() != before;
         drop(tasks);
         if changed {
-            self.save();
+            self.save(Save::Tasks(vec![id.to_string()]));
         }
         changed
     }

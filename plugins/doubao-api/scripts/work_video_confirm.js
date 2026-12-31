@@ -149,6 +149,11 @@ function doubaoCheckVideoConfirmation(card, text, options, saved, cli = false) {
   const titleOk =
     (cli &&
       (title === '确认是否生成视频？本次预计消耗无法计算，额度类型暂无法确认。' ||
+        title === '确认是否生成视频？本次预计消耗额度暂时无法预估，是否确认生成？' ||
+        title ===
+          '确认是否生成视频？额度预估工具当前不可用，' +
+            options.model.replace(/-(\d)-(\d)/, '-$1.$2') +
+            ' 为会员模型、会消耗更多额度，实际扣费以生成结果为准。' ||
         title === '确认是否生成视频？当前无法估算本次消耗，额度类型暂无法确认。')) ||
     title === '确认是否生成视频？本次预计消耗以实际生成扣费为准（额度计算工具暂不可用）。' ||
     title === '确认是否生成视频？本次预计消耗以生成时实际计费为准。' ||
@@ -184,8 +189,8 @@ function doubaoCheckVideoConfirmation(card, text, options, saved, cli = false) {
     !matches(/\d{3,4}p/g, options.resolution) ||
     !matches(/\d+条(?!数)/g, '1条') ||
     !durationOK ||
-    /充值|额外付费|购买|升级套餐|修改规格|素材缺失|缺少素材|缺少参考|未找到|更换模型|开通|支付|人民币|现金|银行卡|验证码/.test(
-      plan
+    /充值|额外付费|购买|升级套餐|修改规格|素材缺失|缺少素材|缺少参考|未找到|更换模型|开通|支付|人民币|现金|银行卡|验证码|人机验证|授权|合规/.test(
+      plan + (question.description || '')
     )
   )
     throw new Error('generation_requires_confirmation: 请在豆包工作核对这次生成的参数或参考素材')

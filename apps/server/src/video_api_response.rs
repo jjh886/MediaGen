@@ -204,7 +204,7 @@ fn first_video(result: &Value) -> Option<Value> {
 fn openai_status(status: &str) -> &'static str {
     match status {
         "queued" => "queued",
-        "processing" => "in_progress",
+        "processing" | "verification_required" => "in_progress",
         "completed" => "completed",
         _ => "failed",
     }
@@ -213,7 +213,7 @@ fn openai_status(status: &str) -> &'static str {
 fn progress(status: &str) -> u32 {
     match status {
         "queued" => 0,
-        "processing" => 50,
+        "processing" | "verification_required" => 50,
         "completed" => 100,
         _ => 0,
     }
@@ -222,8 +222,6 @@ fn progress(status: &str) -> u32 {
 fn error_code(task: &TaskRecord) -> &'static str {
     if task.status == "cancelled" {
         "video_cancelled"
-    } else if task.status == "verification_required" {
-        "verification_required"
     } else {
         "video_generation_failed"
     }
@@ -300,7 +298,7 @@ mod tests {
     }
 
     #[test]
-    fn verification_task_uses_stable_openai_error_code() {
+    fn verification_keeps_video_polling_until_it_can_continue() {
         let mut request = OpenAiVideoRequest::empty();
         request.model = "video-model".to_string();
         request.prompt = "move".to_string();
@@ -322,7 +320,8 @@ mod tests {
 
         let response = openai_video(&task);
 
-        assert_eq!(response["status"], "failed");
-        assert_eq!(response["error"]["code"], "verification_required");
+        assert_eq!(response["status"], "in_progress");
+        assert!(response["error"].is_null());
+        assert!(response["completed_at"].is_null());
     }
 }

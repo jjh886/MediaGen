@@ -153,12 +153,16 @@ pub(crate) async fn reserve_affinity_wait(
         {
             return Err("请求已在执行，请等待原请求结果".to_owned());
         }
-        let queued = state
-            .store
-            .list_tasks(Some(&manifest.platform_id))
-            .iter()
-            .filter(|task| task.task_kind == kind && task.status == "queued")
-            .count();
+        let queued = state.store.read_tasks(|tasks| {
+            tasks
+                .iter()
+                .filter(|task| {
+                    task.platform == manifest.platform_id
+                        && task.task_kind == kind
+                        && task.status == "queued"
+                })
+                .count()
+        });
         if queued >= 128 {
             return Err("等待处理的请求较多，请稍后继续".into());
         }
@@ -197,19 +201,23 @@ pub(crate) async fn reserve_affinity_wait(
         if !eligible() {
             return Err("账号已停用、失效或无可恢复额度，请检查账号配置".into());
         }
-        let first = state
-            .store
-            .list_tasks(Some(&manifest.platform_id))
-            .into_iter()
-            .filter(|task| {
-                task.status == "queued" && task.task_kind == kind && task.model_id == model
-            })
-            .min_by(|a, b| {
-                a.created_at
-                    .cmp(&b.created_at)
-                    .then_with(|| a.id.cmp(&b.id))
-            });
-        if first.is_some_and(|task| task.id == id) {
+        let first = state.store.read_tasks(|tasks| {
+            tasks
+                .iter()
+                .filter(|task| {
+                    task.platform == manifest.platform_id
+                        && task.status == "queued"
+                        && task.task_kind == kind
+                        && task.model_id == model
+                })
+                .min_by(|a, b| {
+                    a.created_at
+                        .cmp(&b.created_at)
+                        .then_with(|| a.id.cmp(&b.id))
+                })
+                .map(|task| task.id.clone())
+        });
+        if first.is_some_and(|first_id| first_id == id) {
             if let Ok(value) = reserve_affinity(
                 state,
                 manifest,

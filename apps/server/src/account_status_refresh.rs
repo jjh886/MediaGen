@@ -205,19 +205,37 @@ fn apply_refresh_outcome(
     outcome: AccountLoginCheckOutcome,
     summary: &mut AccountRefreshSummary,
 ) {
-    if state
+    let Some(account) = state
         .store
         .account_by_id(account_id)
-        .is_none_or(|account| account.login_state == "disabled")
-    {
+        .filter(|account| account.login_state != "disabled")
+    else {
         return;
-    }
+    };
     summary.checked += 1;
     match outcome {
         AccountLoginCheckOutcome::Available(profile) => {
+            let waiting = state.store.has_waiting_video(account_id);
+            if waiting
+                && !account.policy.user_id.is_empty()
+                && account.policy.user_id != profile.user_id
+            {
+                summary.inconclusive += 1;
+                state.store.add_audit_log(
+                    "account",
+                    "warn",
+                    "账号身份未确认，视频仍等待验证".into(),
+                    format!("account_id={account_id}"),
+                    None,
+                );
+                return;
+            }
             state
                 .store
                 .mark_login_check_result(account_id, "available", Some(profile));
+            if waiting {
+                crate::video_creation::resume_verified_tasks(state, account_id, None);
+            }
         }
         AccountLoginCheckOutcome::Expired(_reason) => {
             summary.expired += 1;

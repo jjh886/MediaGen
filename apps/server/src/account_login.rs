@@ -93,12 +93,22 @@ async fn run_login_plugin_script(
     session: &BrowserSession,
     script_files: &[String],
 ) -> Result<AccountLoginProfile, String> {
-    let script = read_plugin_scripts(state, &session.platform, script_files)?;
     let context = plugin_login_context(
         state,
         session,
         script_files.last().map(String::as_str).unwrap_or_default(),
     )?;
+    let value = run_profile_script(state, session, script_files, context).await?;
+    Ok(profile_from_value(&value))
+}
+
+pub(crate) async fn run_profile_script(
+    state: &ServerState,
+    session: &BrowserSession,
+    script_files: &[String],
+    context: Value,
+) -> Result<Value, String> {
+    let script = read_plugin_scripts(state, &session.platform, script_files)?;
     let host = ServerPluginHost::new_with_metadata(
         proxy_url_from_metadata(&session.metadata),
         &session.metadata,
@@ -117,8 +127,7 @@ async fn run_login_plugin_script(
             .get_plugin(&session.platform)
             .ok_or("插件不存在")?,
     );
-    let result = run_js_step(script, context, host).await?;
-    Ok(profile_from_value(&result))
+    run_js_step(script, context, host).await
 }
 
 fn plugin_login_context(

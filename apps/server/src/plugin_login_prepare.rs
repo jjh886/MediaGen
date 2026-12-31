@@ -1,6 +1,13 @@
+use crate::account_login::AccountLoginProfile;
+use crate::{
+    browser_session_public::public_browser_session, browser_sessions::login_conflict_response,
+};
+use actix_web::HttpResponse;
+use mediagen_browser_gateway::BrowserSession;
 use mediagen_browser_gateway::{BrowserSessionCreateRequest, BrowserSessionPurpose};
 use mediagen_core::PluginManifest;
-use serde_json::json;
+use serde_json::{json, Value};
+use std::time::Duration;
 
 use crate::{server_plugin_host::ServerPluginHost, ServerState};
 
@@ -76,9 +83,107 @@ pub(crate) async fn prepare(
     Ok(())
 }
 
+pub(crate) async fn finish(
+    state: &ServerState,
+    session: &BrowserSession,
+    manifest: &PluginManifest,
+    profile: &AccountLoginProfile,
+) -> Result<(), HttpResponse> {
+    if matches!(
+        session.purpose,
+        BrowserSessionPurpose::AddAccount | BrowserSessionPurpose::ReloginAccount
+    ) {
+        if let Some(challenge) = supplemental_login(state, session, manifest, profile)
+            .await
+            .map_err(login_conflict_response)?
+        {
+            let body = json!({
+              "ok":true,
+              "session":public_browser_session(session.clone()),
+              "login_challenge":challenge,
+            });
+            return Err(HttpResponse::Accepted()
+                .insert_header(("Cache-Control", "no-store"))
+                .json(body));
+        }
+    }
+    crate::account_login_credentials::capture_if_configured(state, session, manifest)
+        .await
+        .map_err(login_conflict_response)
+}
+
+/// 网页身份已经确认后，允许插件请求同一账号的补充授权。只向当前登录窗口返回短期二维码。
+async fn supplemental_login(
+    state: &ServerState,
+    session: &BrowserSession,
+    manifest: &PluginManifest,
+    profile: &AccountLoginProfile,
+) -> Result<Option<Value>, String> {
+    let Some(config) = manifest.extra.get("login_supplement") else {
+        return Ok(None);
+    };
+    if session.purpose == BrowserSessionPurpose::ReloginAccount
+        && session
+            .account_id
+            .as_deref()
+            .and_then(|id| state.store.account_by_id(id))
+            .is_some_and(|a| !a.policy.user_id.is_empty() && a.policy.user_id != profile.user_id)
+    {
+        return Ok(Some(
+            json!({"message":"请使用原账号重新登录，其他账号请通过添加账号登录"}),
+        ));
+    }
+    let files: Vec<String> =
+        serde_json::from_value(config["script_files"].clone()).map_err(|_| "补充授权配置无效")?;
+    let context = json!({"profile_dir":session.profile_dir,
+        "request":{"user_id":profile.user_id,"session_id":session.id}});
+    let result = tokio::time::timeout(
+        Duration::from_secs(20),
+        crate::account_login::run_profile_script(state, session, &files, context),
+    )
+    .await
+    .map_err(|_| "补充授权超时")?
+    .map_err(|_| "补充授权暂不可用，请检查登录服务")?;
+    login_challenge(&result)
+}
+
+fn login_challenge(value: &Value) -> Result<Option<Value>, String> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    if value["ready"] == true {
+        return Ok(None);
+    }
+    let message = value["message"]
+        .as_str()
+        .filter(|m| !m.is_empty() && m.len() <= 512)
+        .ok_or("补充授权响应无效")?;
+    let mut challenge = json!({"message":message});
+    if let Some(encoded) = value["png"].as_str() {
+        if encoded.len() > 64000
+            || !STANDARD
+                .decode(encoded)
+                .is_ok_and(|b| b.starts_with(b"\x89PNG\r\n\x1a\n"))
+        {
+            return Err("补充授权二维码无效".into());
+        }
+        challenge["png"] = json!(encoded);
+    }
+    Ok(Some(challenge))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn login_challenge_only_returns_public_fields_and_png() {
+        assert!(login_challenge(&json!({"ready":true})).unwrap().is_none());
+        assert!(login_challenge(&json!({"message":"确认","png":"invalid"})).is_err());
+        assert_eq!(
+            login_challenge(&json!({"message":"扫码","png":"iVBORw0KGgo=","token":"private"}))
+                .unwrap(),
+            Some(json!({"message":"扫码","png":"iVBORw0KGgo="}))
+        );
+    }
+
     #[tokio::test]
     async fn login_hook_uses_private_storage_and_only_exports_public_instructions() {
         let root = std::env::temp_dir().join(format!("login-hook-{}", uuid::Uuid::new_v4()));

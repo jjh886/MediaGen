@@ -136,6 +136,7 @@ pub(crate) async fn materialize_parts(
         let Some(source) = part["file_path"].as_str() else {
             if let Some((mime, bytes)) = crate::protocol_attachments::decode(part)? {
                 use sha2::{Digest, Sha256};
+                crate::file_api::check_disk(workspace, bytes.len() as u64)?;
                 let target = workspace.join(format!("inline-{:x}", Sha256::digest(&bytes)));
                 crate::account_login_credentials::write_private_file(&target, &bytes).await?;
                 let fields = part.as_object_mut().ok_or("附件必须是对象")?;
@@ -170,6 +171,7 @@ pub(crate) async fn materialize_parts(
         let target = if let Some(path) = copies.get(&source) {
             path.clone()
         } else {
+            crate::file_api::check_disk(workspace, size)?;
             let temporary =
                 tempfile::NamedTempFile::new_in(workspace).map_err(|_| "创建附件副本失败")?;
             let copied = tokio::fs::copy(&source, temporary.path())

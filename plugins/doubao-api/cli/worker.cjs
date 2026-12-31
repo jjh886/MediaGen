@@ -6,16 +6,16 @@ const http = require('node:http')
 const { spawn } = require('node:child_process')
 const { createInterface } = require('node:readline')
 const { once } = require('node:events')
+const { createHash } = require('node:crypto')
 const { Readable } = require('node:stream')
 const { setTimeout: sleep } = require('node:timers/promises')
 
 const root = path.join(process.env.HOME, 'video-jobs')
-const account = process.env.DOUBAO_ACCOUNT_HASH
-if (!/^[a-f0-9]{64}$/.test(account) || process.env.LISTEN_FDS !== '1')
-  throw Error('invalid configuration')
+if (process.env.LISTEN_FDS !== '1') throw Error('invalid configuration')
 process.umask(0o077)
 fs.mkdirSync(root, { recursive: true })
 const running = new Set()
+const login = require('./login.cjs')(() => running.size > 0)
 // 一个工作账号对应一个 worker。仅错开新会话和确认续办的启动时刻，不等上一个视频完成。
 const startGapMs = 25_000
 let nextStart = 0
@@ -41,6 +41,60 @@ function record(dir, state) {
   fs.writeFileSync(path.join(dir, 'next.json'), JSON.stringify(state))
   fs.renameSync(path.join(dir, 'next.json'), path.join(dir, 'state.json'))
 }
+
+// 标准输出中断时只查当前账号的本地执行痕迹。相同提示词可能被重复使用，
+// 必须有本作业独占目录的上传调用，随后由插件再核对线上用户消息摘要。
+function recoverSession(dir, started) {
+  if (!Number.isSafeInteger(started) || dir.endsWith('-confirm')) return
+  const ids = new Set()
+  try {
+    const home = fs.realpathSync(process.env.HOME)
+    const agents = path.join(home, '.local/share/doubao_cli/agent_mode')
+    const cwd = path.join(fs.realpathSync(dir), 'files') + path.sep
+    for (const entry of fs.readdirSync(agents, { withFileTypes: true })) {
+      if (
+        !entry.isDirectory() ||
+        createHash('sha256').update(entry.name).digest('hex') !== login.account
+      )
+        continue
+      const sessions = path.join(agents, entry.name, 'workspace/.sessions')
+      for (const session of fs.readdirSync(sessions, { withFileTypes: true })) {
+        if (!session.isDirectory() || !/^\d{15,22}$/.test(session.name)) continue
+        const folder = path.join(sessions, session.name)
+        const created = fs.statSync(folder).birthtimeMs
+        if (created > 0 && (created < started - 2000 || created > started + 600000)) continue
+        const parent = path.join(folder, 'agents')
+        if (!fs.existsSync(parent)) continue
+        for (const agent of fs.readdirSync(parent, { withFileTypes: true })) {
+          if (!agent.isDirectory()) continue
+          const file = path.join(parent, agent.name, 'system/trajectory.jsonl')
+          if (!fs.existsSync(file) || fs.realpathSync(file) !== file) continue
+          const stat = fs.statSync(file)
+          if (!stat.isFile() || stat.size > 4 * 1024 * 1024 || stat.mtimeMs < started) continue
+          for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+            if (!line.includes(cwd) || !line.includes('FileBatchUpload')) continue
+            const msg = JSON.parse(line)
+            if (msg.role !== 'assistant' || !Array.isArray(msg.tool_calls)) continue
+            for (const call of msg.tool_calls) {
+              if (call.function?.name !== 'FileBatchUpload') continue
+              const args = call.function.arguments
+              const paths = (typeof args === 'string' ? JSON.parse(args) : args)?.path_list
+              if (
+                Array.isArray(paths) &&
+                paths.some((p) => typeof p === 'string' && path.resolve(p).startsWith(cwd))
+              )
+                ids.add(session.name)
+            }
+          }
+        }
+      }
+    }
+  } catch {
+    return
+  }
+  if (ids.size === 1) return [...ids][0]
+}
+
 function status(dir) {
   if (waiting.has(dir)) waiting.set(dir, performance.now())
   if (!fs.existsSync(dir)) return { phase: 'absent' }
@@ -48,6 +102,10 @@ function status(dir) {
     return { phase: running.has(dir) ? 'running' : 'unknown' }
   const state = JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8'))
   if (state.phase === 'running' && !running.has(dir)) state.phase = 'unknown'
+  if (state.phase === 'unknown' && !state.id) {
+    const id = recoverSession(dir, state.started_at)
+    if (id) return { ...state, id, recovered: true }
+  }
   return state
 }
 
@@ -99,7 +157,12 @@ async function generate(dir, prompt, refs, resume) {
         continue
       }
       const id = event.session_id
-      if (!state.id && /^\d{15,22}$/.test(id) && (!resume || id === resume)) {
+      if (
+        !state.id &&
+        typeof id === 'string' &&
+        /^\d{15,22}$/.test(id) &&
+        (!resume || id === resume)
+      ) {
         state.id = id
         record(dir, state)
       }
@@ -119,7 +182,9 @@ async function generate(dir, prompt, refs, resume) {
           }
       }
     }
-    const [code] = await done
+    const [code, signal] = await done
+    state.exit_code = code
+    if (signal) state.signal = signal
     state.uploaded = uploaded.size
     state.phase = code === 0 && finished && state.id ? 'done' : 'unknown'
   } catch {
@@ -139,11 +204,22 @@ const extensions = {
 }
 
 async function handle(req) {
+  if (req.method === 'POST' && (req.url === '/login' || req.url === '/login/claim'))
+    return login.login(
+      req.headers['x-account'],
+      req.headers['x-session'],
+      req.url === '/login/claim'
+    )
   const match = /^\/jobs\/([a-f0-9]{64})(\/confirm)?$/.exec(req.url)
-  if (!match || req.headers['x-account'] !== account) return { phase: 'denied' }
+  if (!match || !login.account || req.headers['x-account'] !== login.account)
+    return { phase: 'denied' }
   const base = path.join(root, match[1])
   const dir = base + (match[2] ? '-confirm' : '')
-  if (req.method === 'GET' || fs.existsSync(dir)) return status(dir)
+  if (fs.existsSync(dir)) return status(dir)
+  if (req.method === 'GET') {
+    if (!(await login.canSubmit())) return { phase: 'login_required' }
+    return status(dir)
+  }
   const length = Number(req.headers['content-length'])
   if (
     req.method !== 'POST' ||
@@ -185,6 +261,7 @@ async function handle(req) {
     counts.set(kind, next)
     refs.set(name, f)
   }
+  if (!(await login.canSubmit())) return { phase: 'login_required' }
   // mkdir 是独占提交点。重复 POST、网络超时和进程重启均不重跑已接单的任务。
   try {
     fs.mkdirSync(dir)

@@ -121,7 +121,6 @@ function doubaoVideoHandleQuestions(session, state, options) {
   }
 }
 
-// 助手正文结束不等于异步视频结束。表述已提交时只读等待，既不视作成片也不补发。
 // 只能由豆包的异步失败回执授权重试，聊天文字、工具已调用或回读超时都不够。
 function doubaoVideoUnchargedTask(replies) {
   let failed
@@ -129,11 +128,7 @@ function doubaoVideoUnchargedTask(replies) {
   for (const reply of replies) {
     doubaoCheckCommerce(reply)
     const blocks = reply.content_block || []
-    if (
-      reply.ext?.is_finish !== '1' ||
-      blocks.some((b) => b.content?.interaction_ask_block || doubaoBlockCreations(b).length)
-    )
-      return
+    if (reply.ext?.is_finish !== '1' || blocks.some((b) => doubaoBlockCreations(b).length)) return
     const text = blocks
       .map((b) => b.content?.text_block?.text || '')
       .join('')
@@ -146,6 +141,27 @@ function doubaoVideoUnchargedTask(replies) {
     if (!Array.isArray(tools) || tools.length !== 1) return
     const tool = tools[0]
     if (tool?.tool_name !== 'video_generation' || tool.file_type !== 'video') return
+    // 工具已受理的同一条回复可能保留已结束的询问卡。活动卡或单独的询问不能重试。
+    const asks = blocks.filter((b) => b.content?.interaction_ask_block)
+    if (asks.length) {
+      const card = asks[0].content.interaction_ask_block
+      const q = card.questions?.[0]
+      if (
+        tool.status !== 4 ||
+        asks.length !== 1 ||
+        card.status !== 3 ||
+        card.questions?.length !== 1 ||
+        q?.type !== 1 ||
+        q.title !== '确认是否生成视频？本次预计消耗额度暂时无法预估，是否确认生成？' ||
+        q.description ||
+        q.options?.length !== 2 ||
+        q.options.some((o) => o.description || o.action_type) ||
+        !q.options.some((o) => o.label === '确认生成') ||
+        !q.options.some((o) => o.label === '暂不生成') ||
+        !blocks.some((b) => b.content?.generic_tool_block?.tool_name === 'video_generation')
+      )
+        return
+    }
     if (tool.status === 4 && !tool.failure_reason) {
       submissions++
       continue
@@ -163,6 +179,7 @@ function doubaoVideoUnchargedTask(replies) {
   if (submissions === 1) return failed
 }
 
+// 助手正文结束不等于异步视频结束。表述已提交时只读等待，既不视作成片也不补发。
 function doubaoVideoPending(reply) {
   if (reply.ext?.use_creation === '1' || reply.ext?.ai_creation_tool_list) return true
   return (reply.content_block || []).some(

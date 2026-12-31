@@ -1,18 +1,17 @@
 use std::cmp::Reverse;
 use std::path::{Path, PathBuf};
 
-use actix_multipart::Multipart;
 use actix_web::{web, HttpRequest, HttpResponse, Responder};
-use chrono::Utc;
-use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use uuid::Uuid;
 
 use crate::access_control::hash_secret;
-use crate::image_multipart::{field_filename, field_name};
 use crate::routes::{api_key_allowed, api_key_from_request};
 use crate::ServerState;
+
+#[path = "file_upload.rs"]
+mod upload;
+pub(crate) use upload::upload_file;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct FileRecord {
@@ -28,21 +27,6 @@ pub(crate) struct FileRecord {
     pub owner_hash: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub used_by: Vec<String>,
-}
-
-pub async fn upload_file(
-    state: web::Data<ServerState>,
-    request: HttpRequest,
-    payload: web::Payload,
-) -> impl Responder {
-    if !api_key_allowed(&state, &request) {
-        return file_error(401, "authentication_error", "invalid api key");
-    }
-    let owner_hash = owner_hash_from_request(&request);
-    match parse_upload(payload, request, &state.file_root).await {
-        Ok(upload) => save_upload(&state.file_root, upload, owner_hash).await,
-        Err((status, message)) => file_error(status, "invalid_request_error", &message),
-    }
 }
 
 pub async fn list_files(state: web::Data<ServerState>, request: HttpRequest) -> impl Responder {
@@ -182,111 +166,31 @@ pub(crate) async fn read_file_as_data_url(
     ))
 }
 
-struct UploadInput {
-    filename: String,
-    purpose: String,
-    mime_type: String,
-    size: u64,
-    path: tempfile::TempPath,
+// Linux 服务端为数据库、登录资料和正在执行的请求预留写入空间。
+#[cfg(any(target_os = "linux", test))]
+fn fits_disk(total: u64, available: u64, incoming: u64) -> bool {
+    let reserve = (total / 20).min(2 * 1024 * 1024 * 1024);
+    available
+        .checked_sub(incoming)
+        .is_some_and(|left| left >= reserve)
 }
 
-async fn parse_upload(
-    payload: web::Payload,
-    request: HttpRequest,
-    root: &Path,
-) -> Result<UploadInput, (u16, String)> {
-    use tokio::io::AsyncWriteExt;
-    tokio::fs::create_dir_all(root)
-        .await
-        .map_err(|_| (500, "无法创建文件目录".into()))?;
-    let mut multipart = Multipart::new(request.headers(), payload);
-    let mut purpose = "assistants".to_string();
-    let mut upload = None;
-    while let Some(item) = multipart.next().await {
-        let mut field = item.map_err(|_| (400, "上传表单无效".into()))?;
-        match field_name(&field).as_str() {
-            "purpose" => {
-                let mut bytes = Vec::new();
-                while let Some(chunk) = field.next().await {
-                    let chunk = chunk.map_err(|_| (400, "上传表单中断".into()))?;
-                    bytes.extend_from_slice(&chunk);
-                }
-                purpose = String::from_utf8(bytes)
-                    .map_err(|_| (400, "purpose 编码无效".into()))?
-                    .trim()
-                    .to_string();
-            }
-            "file" => {
-                if upload.is_some() {
-                    return Err((400, "每次只能上传一个 file".into()));
-                }
-                let filename =
-                    sanitize_filename(field_filename(&field).as_deref().unwrap_or("file.bin"));
-                let inferred = mime_from_filename(&filename);
-                let mime_type = if inferred != "application/octet-stream" {
-                    inferred.to_string()
-                } else {
-                    field
-                        .content_type()
-                        .map(|mime| mime.essence_str().to_string())
-                        .unwrap_or_else(|| inferred.into())
-                };
-                let (file, path) = tempfile::NamedTempFile::new_in(root)
-                    .map_err(|_| (500, "无法创建上传文件".into()))?
-                    .into_parts();
-                let mut file = tokio::fs::File::from_std(file);
-                let mut size = 0u64;
-                while let Some(chunk) = field.next().await {
-                    let chunk = chunk.map_err(|_| (400, "文件上传中断".into()))?;
-                    size = size
-                        .checked_add(chunk.len() as u64)
-                        .ok_or((413, "文件过大".into()))?;
-                    file.write_all(&chunk)
-                        .await
-                        .map_err(|_| (500, "文件写入失败".into()))?;
-                }
-                file.flush()
-                    .await
-                    .map_err(|_| (500, "文件写入失败".into()))?;
-                drop(file);
-                upload = Some(UploadInput {
-                    filename,
-                    purpose: String::new(),
-                    mime_type,
-                    size,
-                    path,
-                });
-            }
-            _ => return Err((400, "不支持的上传表单字段".into())),
+pub(crate) fn check_disk(_dir: &Path, _incoming: u64) -> Result<(), &'static str> {
+    #[cfg(target_os = "linux")]
+    {
+        let stat = rustix::fs::statvfs(_dir).map_err(|_| "无法确认服务器剩余空间")?;
+        let block = stat.f_frsize;
+        if block == 0
+            || !fits_disk(
+                stat.f_blocks.saturating_mul(block),
+                stat.f_bavail.saturating_mul(block),
+                _incoming,
+            )
+        {
+            return Err("服务器空间不足，请稍后重试");
         }
     }
-    let mut upload = upload.ok_or_else(|| (400, "缺少 file 字段".to_string()))?;
-    upload.purpose = purpose;
-    Ok(upload)
-}
-
-async fn save_upload(root: &Path, upload: UploadInput, owner_hash: String) -> HttpResponse {
-    let id = format!("file-{}", Uuid::new_v4());
-    let record = FileRecord {
-        id: id.clone(),
-        object: "file".into(),
-        bytes: upload.size,
-        created_at: Utc::now().timestamp(),
-        filename: upload.filename,
-        purpose: upload.purpose,
-        mime_type: upload.mime_type,
-        owner_hash,
-        used_by: Vec::new(),
-    };
-    let target = content_path(root, &id);
-    if tokio::fs::rename(&upload.path, &target).await.is_err() {
-        return file_error(500, "server_error", "文件保存失败");
-    }
-    if let Err(err) = write_record(root, &record).await {
-        let _ = tokio::fs::remove_file(target).await;
-        return file_error(500, "server_error", &err);
-    }
-    HttpResponse::Ok().json(public_record(record))
+    Ok(())
 }
 
 async fn read_all_records(root: &Path, owner_hash: &str) -> Result<Vec<FileRecord>, String> {
@@ -347,7 +251,7 @@ pub(crate) fn metadata_path(root: &Path, id: &str) -> PathBuf {
     root.join(format!("{id}.json"))
 }
 
-fn validate_file_id(id: &str) -> Result<(), String> {
+pub(crate) fn validate_file_id(id: &str) -> Result<(), String> {
     let body = id
         .strip_prefix("file-")
         .ok_or_else(|| "file_id 必须以 file- 开头".to_string())?;
